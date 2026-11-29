@@ -73,6 +73,54 @@ func TestStackTargetChooserSelectsLegalSpell(t *testing.T) {
 	}
 }
 
+func TestStackTargetSelectionUsesEngineX(t *testing.T) {
+	cases := []struct {
+		name string
+		x    int
+	}{
+		{name: "zero", x: 0},
+		{name: "three", x: 3},
+		{name: "five", x: 5},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, action, responses := newStackTargetScreen(len(cases) + 1)
+			action.NeedsX = true
+			action.ValidTargets = action.ValidTargets[:len(cases)]
+			for j, option := range cases {
+				action.XTargetOptions = append(action.XTargetOptions, mage.SpellTargetOption{
+					XValue:     option.x,
+					Candidates: [][]uuid.UUID{{action.ValidTargets[j]}},
+				})
+			}
+			s.cardActions = map[uuid.UUID][]interactive.ActionOption{action.CardID: {action}}
+			s.performCardAction(action.CardID, action.CardName)
+			if s.isChoosingX() || !s.isChoosingStackTarget() {
+				t.Fatal("the stack target chooser must open when the target determines X")
+			}
+			cards, _ := s.stackTargetLayout(1024, 768)
+			if len(cards) != len(action.ValidTargets) {
+				t.Fatalf("chooser has %d cards, want %d", len(cards), len(action.ValidTargets))
+			}
+			target := action.ValidTargets[i]
+			for _, card := range cards {
+				if card.ID == target {
+					s.updateStackTargetMouse(card.Rect.Min.X+1, card.Rect.Min.Y+1, true, 1024, 768)
+					break
+				}
+			}
+			select {
+			case got := <-responses:
+				if got.Type != action.Type || got.CardID != action.CardID || got.XValue != tc.x || len(got.Targets) != 1 || got.Targets[0] != target {
+					t.Fatalf("unexpected cast action: %+v", got)
+				}
+			default:
+				t.Fatal("stack target selection did not submit the cast")
+			}
+		})
+	}
+}
+
 func TestStackTargetChooserPagesAndCancels(t *testing.T) {
 	s, action, responses := newStackTargetScreen(50)
 	s.enterTargetingMode(action.CardID, action.CardName, []interactive.ActionOption{action})

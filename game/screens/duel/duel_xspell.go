@@ -79,7 +79,7 @@ func (s *DuelScreen) enterXChoosingMode(actions []interactive.ActionOption) {
 	}
 
 	label := "Confirm"
-	if len(s.xChoosingTargets) > 0 {
+	if s.xTargetsChosen {
 		label = "Cast"
 	}
 	btn := elements.NewButton(btnSprites[0][0], btnSprites[0][1], btnSprites[0][2], 0, 0, 1.0)
@@ -98,6 +98,7 @@ func (s *DuelScreen) enterXChoosingMode(actions []interactive.ActionOption) {
 func (s *DuelScreen) exitXChoosingMode() {
 	s.xChoosingActions = nil
 	s.xChoosingTargets = nil
+	s.xTargetsChosen = false
 	s.xConfirmButton = nil
 	s.xMaxValue = 0
 	s.xCurrentValue = 0
@@ -203,8 +204,9 @@ func (s *DuelScreen) handleXChooserClick(layout xChooserBounds, clicked func(ima
 func (s *DuelScreen) selectXValue(xValue int) {
 	actions := slices.Clone(s.xChoosingActions)
 	targets := s.xChoosingTargets
+	targetsChosen := s.xTargetsChosen
 	s.exitXChoosingMode()
-	if len(targets) > 0 {
+	if targetsChosen {
 		s.submitXAction(actions[0], xValue, targets)
 		return
 	}

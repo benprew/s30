@@ -5,6 +5,7 @@ import (
 	"testing"
 	"uuid"
 
+	"github.com/benprew/mage-go/pkg/mage"
 	"github.com/benprew/mage-go/pkg/mage/interactive"
 	"github.com/hajimehoshi/ebiten/v2"
 )
@@ -136,5 +137,40 @@ func TestXChooserKeyboardAndWheelShortcuts(t *testing.T) {
 				t.Fatalf("X = %d, want %d", s.xCurrentValue, tc.want)
 			}
 		})
+	}
+}
+
+func TestTargetedXSpellSubmitsAfterChoosingZero(t *testing.T) {
+	human, responses := newTestHuman()
+	target := uuid.New()
+	action := interactive.ActionOption{
+		Type:         interactive.ActionCastSpell,
+		CardID:       uuid.New(),
+		CardName:     "Test X spell",
+		NeedsX:       true,
+		NeedsTarget:  true,
+		TargetType:   mage.TargetCreature(),
+		ValidTargets: []uuid.UUID{target},
+	}
+	s := &DuelScreen{
+		human:       human,
+		cardActions: map[uuid.UUID][]interactive.ActionOption{action.CardID: {action}},
+	}
+	s.performCardAction(action.CardID, action.CardName)
+	if !s.isChoosingX() || s.xMaxValue != 0 {
+		t.Fatalf("expected X chooser with maximum zero, got %d", s.xMaxValue)
+	}
+	s.selectXValue(0)
+	s.selectTarget(target)
+	if !s.submitTargetingAction() {
+		t.Fatal("could not submit a legal target")
+	}
+	select {
+	case got := <-responses:
+		if got.Type != action.Type || got.CardID != action.CardID || got.XValue != 0 || len(got.Targets) != 1 || got.Targets[0] != target {
+			t.Fatalf("unexpected cast action: %+v", got)
+		}
+	default:
+		t.Fatal("target confirmation did not submit the cast")
 	}
 }
