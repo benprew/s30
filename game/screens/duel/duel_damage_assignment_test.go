@@ -3,8 +3,11 @@ package duel
 import (
 	"image"
 	"testing"
+	"time"
 	"uuid"
 
+	"github.com/benprew/mage-go/pkg/mage"
+	"github.com/benprew/mage-go/pkg/mage/core"
 	"github.com/benprew/mage-go/pkg/mage/interactive"
 	"github.com/benprew/mage-go/pkg/mage/interactive/ai"
 )
@@ -74,6 +77,119 @@ func TestSuggestedDamageAssignmentIncludesZeroDamageBlockers(t *testing.T) {
 	}
 	if got[pumped.ID] != 2 || got[unpumped.ID] != 0 {
 		t.Fatalf("assignment = %v, want pumped=2 unpumped=0", got)
+	}
+}
+
+func TestCombatDamageAutomaticallyAssignsLethalToAllBlockers(t *testing.T) {
+	trample := mage.WithKeyword(core.Trample)
+	for _, tc := range []struct {
+		name         string
+		power        int
+		keywords     []mage.CardOption
+		markedDamage int
+		wantLife     int
+	}{
+		{name: "trample", power: 7, keywords: []mage.CardOption{trample}, wantLife: 2},
+		{name: "without trample", power: 7, wantLife: 6},
+		{name: "marked damage", power: 2, markedDamage: 1, wantLife: 6},
+		{name: "deathtouch", power: 2, keywords: []mage.CardOption{trample, mage.WithKeyword(core.Deathtouch)}, wantLife: 6},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			human := interactive.NewHumanPlayer("You")
+			opponent := mage.NewBasePlayer("Opponent")
+			opponent.SetLife(12)
+			g := mage.NewGame(human, opponent)
+			attacker := g.PutOnBattlefield(mage.NewCreature("Ball Lightning", "{R}{R}{R}", tc.power, 2, tc.keywords...), human.PlayerID())
+			unblocked := g.PutOnBattlefield(mage.NewCreature("Shivan Dragon", "{4}{R}{R}", 6, 6), human.PlayerID())
+			first := g.PutOnBattlefield(mage.NewCreature("Scathe Zombies", "{2}{B}", 2, 2), opponent.PlayerID())
+			second := g.PutOnBattlefield(mage.NewCreature("El-Hajjâj", "{1}{B}{B}", 1, 1), opponent.PlayerID())
+			first.Damage = tc.markedDamage
+			combat := g.GetCombat()
+			combat.AddAttacker(attacker.ID(), opponent.PlayerID())
+			combat.AddAttacker(unblocked.ID(), opponent.PlayerID())
+			combat.AddBlocker(first.ID(), attacker.ID())
+			combat.AddBlocker(second.ID(), attacker.ID())
+
+			s := &DuelScreen{human: human, self: &duelPlayer{name: "You"}, opponent: &duelPlayer{name: "Opponent"}}
+			resolved := make(chan struct{})
+			go func() {
+				g.ExecuteCombatDamage()
+				close(resolved)
+			}()
+			t.Cleanup(func() {
+				select {
+				case <-resolved:
+				case human.FromTUI() <- interactive.PriorityAction{Type: interactive.ActionAssignCombatDamage}:
+				}
+			})
+
+			select {
+			case msg := <-human.ToTUI():
+				s.applyGameMsg(msg)
+			case <-time.After(time.Second):
+				t.Fatal("combat damage prompt did not arrive")
+			}
+			if _, _, err := s.Update(1024, 768, 1); err != nil {
+				t.Fatal(err)
+			}
+			if s.humanHasPriority() || len(s.damageAssignment) != 0 {
+				t.Fatal("combat damage still asks for input")
+			}
+			select {
+			case <-resolved:
+			case <-time.After(time.Second):
+				t.Fatal("combat damage did not resolve automatically")
+			}
+			if opponent.Life() != tc.wantLife {
+				t.Errorf("opponent life = %d, want %d", opponent.Life(), tc.wantLife)
+			}
+			if g.FindPermanent(first.ID()) != nil || g.FindPermanent(second.ID()) != nil {
+				t.Error("both blockers should die")
+			}
+		})
+	}
+}
+
+func TestCombatDamageKeepsControlsWhenDamageIsShort(t *testing.T) {
+	human, fromTUI := newTestHuman()
+	s := &DuelScreen{human: human, self: &duelPlayer{name: "You"}, opponent: &duelPlayer{name: "Opponent"}}
+	attacker := interactive.PermanentState{ID: uuid.New(), Keywords: []string{core.Trample.String()}}
+	first := interactive.PermanentState{ID: uuid.New(), Toughness: 2}
+	second := interactive.PermanentState{ID: uuid.New(), Toughness: 2}
+	s.applyGameMsg(interactive.GameMsg{
+		Prompt: interactive.PromptAssignCombatDamage,
+		State: &interactive.GameState{
+			You:      interactive.PlayerState{Battlefield: []interactive.PermanentState{attacker}},
+			Opponent: interactive.PlayerState{Battlefield: []interactive.PermanentState{first, second}},
+		},
+		Options: []interactive.ActionOption{{
+			PermanentID:  attacker.ID,
+			MaxXValue:    2,
+			ValidTargets: []uuid.UUID{first.ID, second.ID},
+		}},
+	})
+	if _, _, err := s.Update(1024, 768, 1); err != nil {
+		t.Fatal(err)
+	}
+	if !s.humanHasPriority() || len(s.damageAssignment) != 2 {
+		t.Fatal("expected controls for both blockers")
+	}
+	select {
+	case action := <-fromTUI:
+		t.Fatalf("combat damage sent before confirmation: %+v", action)
+	default:
+	}
+
+	s.increaseAssignedDamage(second.ID)
+	s.increaseAssignedDamage(second.ID)
+	s.submitPendingAndPass()
+	select {
+	case action := <-fromTUI:
+		if action.Type != interactive.ActionAssignCombatDamage || len(action.Damage) != 1 || action.Damage[second.ID] != 2 {
+			t.Errorf("combat damage = %+v, want 2 damage to the second blocker", action)
+		}
+	default:
+		t.Fatal("combat damage was not sent on confirmation")
 	}
 }
 

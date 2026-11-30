@@ -159,9 +159,10 @@ type DuelScreen struct {
 	pendingBlockers  map[uuid.UUID]uuid.UUID
 	selectedBlocker  uuid.UUID
 
-	damageAssignment map[uuid.UUID]int
-	damageAttackerID uuid.UUID
-	damageTotal      int
+	damageAssignment       map[uuid.UUID]int
+	damageAttackerID       uuid.UUID
+	damageTotal            int
+	autoAssignCombatDamage bool
 
 	targetingCardID   uuid.UUID
 	targetingAction   interactive.ActionOption
@@ -526,6 +527,11 @@ func (s *DuelScreen) applyGameMsg(msg interactive.GameMsg) {
 	s.lastMsg = &msg
 	s.msgHistory = append(s.msgHistory, msg)
 	s.autoResponded = false
+	s.autoAssignCombatDamage = s.canAutoAssignCombatDamage()
+	if s.autoAssignCombatDamage {
+		msg.Prompt = interactive.PromptNone
+		msg.Options = nil
+	}
 	s.refreshDamageAssignmentPrompt(&msg)
 	s.lastMsgTime = now
 	s.startLossAnimationFromMessage(prev, &msg, s.lastMsgTime)
@@ -843,6 +849,29 @@ func (s *DuelScreen) lastLog() []string {
 
 func (s *DuelScreen) isDividedDamagePrompt() bool {
 	return s.lastMsg != nil && s.lastMsg.Prompt == interactive.PromptAssignDamage
+}
+
+func (s *DuelScreen) canAutoAssignCombatDamage() bool {
+	if s.lastMsg.Prompt != interactive.PromptAssignCombatDamage || len(s.lastMsg.Options) == 0 {
+		return false
+	}
+	opt := s.lastMsg.Options[0]
+	attacker := s.findPermanent(opt.PermanentID)
+	blockers := s.blockersForDamageOption(opt)
+	if attacker == nil || len(blockers) < 2 || len(blockers) != len(opt.ValidTargets) {
+		return false
+	}
+
+	hasDeathtouch := hasKeyword(attacker.Keywords, core.Deathtouch.String())
+	lethalTotal := 0
+	for _, blocker := range blockers {
+		lethal := max(blocker.Toughness-blocker.Damage, 0)
+		if hasDeathtouch {
+			lethal = min(lethal, 1)
+		}
+		lethalTotal += lethal
+	}
+	return opt.MaxXValue >= lethalTotal
 }
 
 func (s *DuelScreen) refreshDamageAssignmentPrompt(msg *interactive.GameMsg) {
@@ -1242,8 +1271,8 @@ func (s *DuelScreen) Update(W, H int, scale float64) (screenui.ScreenName, scree
 	if s.lastMsg == nil {
 		return screenui.DuelScr, nil, nil
 	}
-	if s.autoPlay {
-		s.updateAutoPlay()
+	if s.autoPlay || s.autoAssignCombatDamage {
+		s.updateAutomaticAction()
 	}
 
 	if inpututil.IsKeyJustPressed(ebiten.KeySpace) &&
@@ -1336,13 +1365,18 @@ func (s *DuelScreen) Update(W, H int, scale float64) (screenui.ScreenName, scree
 	return screenui.DuelScr, nil, nil
 }
 
-func (s *DuelScreen) updateAutoPlay() {
+func (s *DuelScreen) updateAutomaticAction() {
 	if s.autoResponded {
 		return
 	}
-	action, ok := s.autoPlayAction()
-	if !ok {
-		return
+	// A nil damage map lets the engine apply its default split, including trample.
+	action := interactive.PriorityAction{Type: interactive.ActionAssignCombatDamage}
+	if !s.autoAssignCombatDamage {
+		var ok bool
+		action, ok = s.autoPlayAction()
+		if !ok {
+			return
+		}
 	}
 	select {
 	case s.human.FromTUI() <- action:
@@ -2627,6 +2661,9 @@ func hasKeyword(keywords []string, kw string) bool {
 }
 
 func (s *DuelScreen) submitPendingAndPass() {
+	if s.autoAssignCombatDamage {
+		return
+	}
 	if s.lastMsg != nil && (s.lastMsg.Prompt == interactive.PromptAssignCombatDamage || s.lastMsg.Prompt == interactive.PromptAssignDamage) {
 		select {
 		case s.human.FromTUI() <- s.damageAssignmentAction():
