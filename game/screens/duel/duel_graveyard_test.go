@@ -1,10 +1,13 @@
 package duel
 
 import (
+	"fmt"
 	"image"
+	"slices"
 	"testing"
 	"uuid"
 
+	"github.com/benprew/mage-go/pkg/mage"
 	"github.com/benprew/mage-go/pkg/mage/interactive"
 )
 
@@ -105,18 +108,16 @@ func TestGraveyardClick_OutsideBounds(t *testing.T) {
 	}
 }
 
-func TestGraveyardClick_ToggleClose(t *testing.T) {
+func TestGraveyardBrowserOutsideClickCloses(t *testing.T) {
 	s := setupGraveyardTest()
 	r := s.graveyardBounds(s.self)
 	s.handleGraveyardClick(r.Min.X+5, r.Min.Y+5)
 	if s.viewingGraveyard != s.self {
 		t.Fatal("expected view to be open")
 	}
-	if !s.handleGraveyardClick(r.Min.X+5, r.Min.Y+5) {
-		t.Fatal("expected second click on same graveyard to be handled")
-	}
+	s.updateGraveyardSelector(1024, 768, selectorClick(image.Rect(0, 0, 12, 12)))
 	if s.viewingGraveyard != nil {
-		t.Errorf("expected second click on same graveyard to close view")
+		t.Errorf("expected click outside the selector to close view")
 	}
 }
 
@@ -133,16 +134,181 @@ func TestCompactCardHitAreasMatchSharedSize(t *testing.T) {
 	}
 }
 
-func TestGraveyardBrowserUsesArtCropBounds(t *testing.T) {
+func TestGraveyardBrowserUsesCompactCardBounds(t *testing.T) {
 	s := setupGraveyardTest()
 	s.viewingGraveyard = s.self
-	sections := s.graveyardViewLayout(1024)
-	if len(sections) != 1 || len(sections[0].Cards) != 2 {
+	cards, targeting := s.graveyardSelectorCards()
+	if targeting || len(cards) != 2 {
 		t.Fatal("missing graveyard cards")
 	}
-	for _, card := range sections[0].Cards {
-		if card.Rect.Size() != image.Pt(147, 129) {
-			t.Fatalf("graveyard browser card bounds = %v", card.Rect)
+	layout := s.zoneSelector.layout(1024, 768, len(cards))
+	for i := range cards {
+		bounds := layout.cardBounds(i)
+		if bounds.Size() != image.Pt(110, 96) || bounds.Overlaps(layout.previewBounds) {
+			t.Fatalf("graveyard browser card bounds = %v", bounds)
 		}
+	}
+}
+
+func TestGraveyardBrowserInspectsLastCardWithoutSelecting(t *testing.T) {
+	s := setupGraveyardTest()
+	human, responses := newTestHuman()
+	s.human = human
+	s.viewingGraveyard = s.self
+	graveyard := make([]interactive.CardState, 75)
+	for i := range graveyard {
+		graveyard[i] = interactive.CardState{ID: uuid.New(), Name: fmt.Sprintf("Card %d", i)}
+	}
+	s.lastMsg.State.You.Graveyard = graveyard
+	cards, targeting := s.graveyardSelectorCards()
+	first := s.zoneSelector.layout(1024, 768, len(cards))
+	if targeting || first.end != 36 {
+		t.Fatalf("first view should browse 36 cards, got layout %+v", first)
+	}
+	for range 2 {
+		s.updateGraveyardSelector(1024, 768, selectorInput{pageDelta: 1})
+	}
+	last := s.zoneSelector.layout(1024, 768, len(cards))
+	if last.end != len(graveyard) || last.previewBounds != first.previewBounds {
+		t.Fatalf("last view should reach all %d cards with the same preview pane, got %+v", len(graveyard), last)
+	}
+	s.updateGraveyardSelector(1024, 768, selectorTap(last.cardBounds(last.end-1)))
+	s.updateGraveyardSelector(1024, 768, selectorTap(last.selectBounds()))
+	if s.zoneSelector.previewID != graveyard[len(graveyard)-1].ID || !s.isViewingGraveyard() {
+		t.Fatal("clicking the last card should keep it magnified in the browser")
+	}
+	if len(s.selectedTargetIDs) != 0 || len(responses) != 0 {
+		t.Fatal("browsing the graveyard should not select or submit a target")
+	}
+}
+
+func TestGraveyardBrowserGroupsCardsByName(t *testing.T) {
+	s := setupGraveyardTest()
+	s.viewingGraveyard = s.self
+	secondBolt := uuid.New()
+	s.lastMsg.State.You.Graveyard = append(s.lastMsg.State.You.Graveyard,
+		interactive.CardState{ID: secondBolt, Name: "Lightning Bolt"})
+	cards, targeting := s.graveyardSelectorCards()
+	if targeting || len(cards) != 2 || cards[0].label != "Lightning Bolt" || cards[1].label != "Counterspell" || cards[0].copyCount() != 2 {
+		t.Fatalf("expected one tile per name in graveyard order, got %v", cards)
+	}
+	layout := s.zoneSelector.layout(1024, 768, len(cards))
+	s.updateGraveyardSelector(1024, 768, selectorTap(layout.cardBounds(0)))
+	_, next := layout.copyBounds(false)
+	s.updateGraveyardSelector(1024, 768, selectorTap(next))
+	if s.zoneSelector.previewID != secondBolt || !s.isViewingGraveyard() || len(s.selectedTargetIDs) != 0 {
+		t.Fatal("the graveyard browser should inspect the second copy")
+	}
+}
+
+func TestGraveyardSelectorConfirmsMultipleTargets(t *testing.T) {
+	s := setupGraveyardTest()
+	human, responses := newTestHuman()
+	s.human = human
+	s.lastMsg.State.You.Graveyard[1].Name = "Lightning Bolt"
+	action := interactive.ActionOption{
+		Type:        interactive.ActionCastSpell,
+		CardID:      uuid.New(),
+		CardName:    "Return cards",
+		NeedsTarget: true,
+		TargetType:  mage.TargetUpToNCardsInYourGraveyard(2),
+	}
+	for _, card := range s.lastMsg.State.You.Graveyard {
+		action.ValidTargets = append(action.ValidTargets, card.ID)
+	}
+	s.lastMsg.State.You.Graveyard = append(s.lastMsg.State.You.Graveyard,
+		interactive.CardState{ID: uuid.New(), Name: "Lightning Bolt"})
+	s.enterTargetingMode(action.CardID, action.CardName, []interactive.ActionOption{action})
+	cards, targeting := s.graveyardSelectorCards()
+	if !targeting || len(cards) != 1 || cards[0].copyCount() != 2 {
+		t.Fatal("expected one group with the two legal graveyard targets")
+	}
+	layout := s.zoneSelector.layout(1024, 768, len(cards))
+	s.updateGraveyardSelector(1024, 768, selectorTap(layout.cardBounds(0)))
+	_, next := layout.copyBounds(true)
+	for i := range cards[0].copyCount() {
+		if len(s.selectedTargetIDs) != i {
+			t.Fatal("tapping a card should preview it before adding a target")
+		}
+		s.updateGraveyardSelector(1024, 768, selectorTap(layout.selectBounds()))
+		if i+1 < cards[0].copyCount() {
+			s.updateGraveyardSelector(1024, 768, selectorTap(next))
+		}
+	}
+	if len(responses) != 0 || !slices.Equal(s.selectedTargetIDs, action.ValidTargets) {
+		t.Fatal("selection should wait for confirmation with both cards selected")
+	}
+	s.updateGraveyardSelector(1024, 768, selectorClick(layout.doneBounds(768)))
+	select {
+	case got := <-responses:
+		if !slices.Equal(got.Targets, action.ValidTargets) {
+			t.Fatalf("submitted targets = %v, want %v", got.Targets, action.ValidTargets)
+		}
+	default:
+		t.Fatal("Done should submit the selected graveyard targets")
+	}
+}
+
+func TestGraveyardSelectorCanDeselectImmediatelyAndIgnoresOutsideClicks(t *testing.T) {
+	s := setupGraveyardTest()
+	human, _ := newTestHuman()
+	s.human = human
+	action := interactive.ActionOption{
+		Type:         interactive.ActionCastSpell,
+		CardID:       uuid.New(),
+		CardName:     "Return cards",
+		NeedsTarget:  true,
+		TargetType:   mage.TargetUpToNCardsInYourGraveyard(2),
+		ValidTargets: []uuid.UUID{s.lastMsg.State.You.Graveyard[0].ID, s.lastMsg.State.You.Graveyard[1].ID},
+	}
+	s.enterTargetingMode(action.CardID, action.CardName, []interactive.ActionOption{action})
+	cards, _ := s.graveyardSelectorCards()
+	layout := s.zoneSelector.layout(1024, 768, len(cards))
+
+	s.updateGraveyardSelector(1024, 768, selectorTap(layout.cardBounds(0)))
+	s.updateGraveyardSelector(1024, 768, selectorTap(layout.selectBounds()))
+	if len(s.selectedTargetIDs) != 1 {
+		t.Fatalf("expected 1 selected target, got %v", s.selectedTargetIDs)
+	}
+	// An idle mouse sample after touch release must not unpin or overwrite the preview.
+	s.updateGraveyardSelector(1024, 768, selectorInput{position: layout.cardBounds(1).Min.Add(image.Pt(1, 1))})
+	s.updateGraveyardSelector(1024, 768, selectorTap(layout.selectBounds()))
+	if len(s.selectedTargetIDs) != 0 {
+		t.Fatalf("second tap on Deselect should remove the target, got %v", s.selectedTargetIDs)
+	}
+
+	s.updateGraveyardSelector(1024, 768, selectorClick(image.Rect(0, 0, 12, 12)))
+	if !s.isViewingGraveyard() || s.targetingCardID != action.CardID {
+		t.Fatal("clicking outside while targeting should keep the graveyard selector open")
+	}
+}
+
+func TestGraveyardBrowserFooterClickDoesNotCloseAndEmptyGridUnpins(t *testing.T) {
+	s := setupGraveyardTest()
+	s.viewingGraveyard = s.self
+	graveyard := make([]interactive.CardState, 40)
+	graveyard[0] = interactive.CardState{ID: uuid.New(), Name: "Lightning Bolt"}
+	graveyard[1] = interactive.CardState{ID: uuid.New(), Name: "Lightning Bolt"}
+	for i := 2; i < len(graveyard); i++ {
+		graveyard[i] = interactive.CardState{ID: uuid.New(), Name: fmt.Sprintf("Card %d", i)}
+	}
+	s.lastMsg.State.You.Graveyard = graveyard
+
+	cards, _ := s.graveyardSelectorCards()
+	layout := s.zoneSelector.layout(1024, 768, len(cards))
+	previous, _ := duelPageButtonBounds(layout.centerX, 768)
+	s.updateGraveyardSelector(1024, 768, selectorClick(previous))
+	if !s.isViewingGraveyard() {
+		t.Fatal("clicking the pagination footer on page 1 must not close the graveyard browser")
+	}
+
+	s.updateGraveyardSelector(1024, 768, selectorClick(layout.cardBounds(0)))
+	if !s.zoneSelector.previewPinned {
+		t.Fatal("clicking a grouped card should pin its preview for copy stepping")
+	}
+	emptyGridPoint := image.Rect(layout.previewBounds.Max.X+selectorMargin+2, layout.previewBounds.Max.Y-10, layout.previewBounds.Max.X+selectorMargin+12, layout.previewBounds.Max.Y-2)
+	s.updateGraveyardSelector(1024, 768, selectorClick(emptyGridPoint))
+	if s.zoneSelector.previewPinned || !s.isViewingGraveyard() {
+		t.Fatal("clicking empty space in the grid should unpin preview without closing")
 	}
 }

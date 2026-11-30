@@ -60,7 +60,7 @@ func TestXSpellChoosesTargetsBeforeXWhenLimitsDependOnTargetCount(t *testing.T) 
 				t.Fatalf("selected targets %v, want %v", s.selectedTargetIDs, selected)
 			}
 
-			s.updateTargetingMouse(duelBoardX+2, duelMsgY, true, 1024)
+			s.updateTargetingMouse(duelBoardX+2, duelMsgY, true)
 			if !s.isChoosingX() || s.targetingCardID != uuid.Nil() || s.xMaxValue != tc.wantMaxX {
 				t.Fatalf("Done must open the X chooser with max X=%d, got %d", tc.wantMaxX, s.xMaxValue)
 			}

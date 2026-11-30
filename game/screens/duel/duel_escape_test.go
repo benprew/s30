@@ -64,6 +64,20 @@ func TestDuelEscapeClosesActiveOverlay(t *testing.T) {
 		}
 	})
 
+	t.Run("graveyard targeting", func(t *testing.T) {
+		s := &DuelScreen{
+			targetingCardID:    uuid.New(),
+			targetingActions:   map[uuid.UUID]interactive.ActionOption{uuid.New(): {}},
+			selectedTargetIDs:  []uuid.UUID{uuid.New()},
+			viewingGraveyard:   &duelPlayer{name: "You"},
+			selectingGraveyard: true,
+		}
+		s.handleEscape()
+		if s.isViewingGraveyard() || s.targetingCardID != uuid.Nil() || len(s.selectedTargetIDs) != 0 {
+			t.Fatal("escape while targeting in graveyard should cancel targeting directly")
+		}
+	})
+
 	t.Run("ability chooser", func(t *testing.T) {
 		s := &DuelScreen{abilityChoosingActions: []interactive.ActionOption{{CardName: "Test"}}}
 		s.handleEscape()

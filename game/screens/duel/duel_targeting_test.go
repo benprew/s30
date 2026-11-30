@@ -171,12 +171,9 @@ func TestTargetingRaiseDead_AutoOpensGraveyardAndSelectsGraveyardCreature(t *tes
 		t.Fatalf("battlefield creature must not be selected, got %v", s.selectedTargetIDs)
 	}
 
-	// Click on the valid creature in the graveyard view (index 0)
-	bounds := graveyardCardBounds(0, 1024)
-	clickX := bounds.Min.X + 10
-	clickY := bounds.Min.Y + 10
-
-	s.updateTargetingMouse(clickX, clickY, true, 1024)
+	cards, _ := s.graveyardSelectorCards()
+	layout := s.zoneSelector.layout(1024, 768, len(cards))
+	s.updateGraveyardSelector(1024, 768, selectorClick(layout.cardBounds(0)))
 
 	if s.viewingGraveyard != nil {
 		t.Fatalf("expected viewingGraveyard to close after selecting single target, got %v", s.viewingGraveyard)
@@ -198,7 +195,7 @@ func TestTargetingRaiseDead_AutoOpensGraveyardAndSelectsGraveyardCreature(t *tes
 	}
 }
 
-func TestTargetingRaiseDead_IgnoresInvalidGraveyardCardClick(t *testing.T) {
+func TestTargetingRaiseDeadShowsOnlyLegalGraveyardCards(t *testing.T) {
 	cardID := uuid.New()
 	graveCreatureID := uuid.New()
 	graveInstantID := uuid.New()
@@ -252,19 +249,9 @@ func TestTargetingRaiseDead_IgnoresInvalidGraveyardCardClick(t *testing.T) {
 
 	s.enterTargetingMode(cardID, action.CardName, []interactive.ActionOption{action})
 
-	// Click on Dark Ritual (index 1), which is NOT a valid target for Raise Dead
-	bounds := graveyardCardBounds(1, 1024)
-	clickX := bounds.Min.X + 10
-	clickY := bounds.Min.Y + 10
-
-	s.updateTargetingMouse(clickX, clickY, true, 1024)
-
-	// Should still be in targeting mode and viewing graveyard
-	if s.viewingGraveyard != self {
-		t.Fatalf("expected viewingGraveyard to remain open after clicking non-target card, got %v", s.viewingGraveyard)
-	}
-	if len(s.selectedTargetIDs) != 0 {
-		t.Fatalf("non-target card should not be selected, got %v", s.selectedTargetIDs)
+	cards, targeting := s.graveyardSelectorCards()
+	if !targeting || len(cards) != 1 || cards[0].id != graveCreatureID {
+		t.Fatalf("graveyard selector should show only the legal creature, got %v", cards)
 	}
 }
 
@@ -281,7 +268,7 @@ func TestTargetingAnimateDead_ShowsCreaturesInAllGraveyards(t *testing.T) {
 			ID:   uuid.New(),
 			Name: "You",
 			Graveyard: []interactive.CardState{
-				{ID: youCreatureID, Name: "Grizzly Bears"},
+				{ID: youCreatureID, Name: "Serra Angel"},
 			},
 		},
 		Opponent: interactive.PlayerState{
@@ -289,6 +276,7 @@ func TestTargetingAnimateDead_ShowsCreaturesInAllGraveyards(t *testing.T) {
 			Name: "Opponent",
 			Graveyard: []interactive.CardState{
 				{ID: oppCreatureID, Name: "Serra Angel"},
+				{ID: uuid.New(), Name: "Lightning Bolt"},
 			},
 		},
 	}
@@ -334,29 +322,20 @@ func TestTargetingAnimateDead_ShowsCreaturesInAllGraveyards(t *testing.T) {
 		t.Fatalf("expected 2 displayed graveyard players, got %d", len(players))
 	}
 
-	sections := s.graveyardViewLayout(1024)
-	if len(sections) != 2 {
-		t.Fatalf("expected 2 graveyard sections, got %d", len(sections))
+	cards, targeting := s.graveyardSelectorCards()
+	if !targeting || len(cards) != 1 || cards[0].copyCount() != 2 {
+		t.Fatalf("expected one group with targets from both graveyards, got %v", cards)
 	}
 
-	var oppCardRect image.Rectangle
-	foundOpp := false
-	for _, sec := range sections {
-		if sec.Player == opponent {
-			for _, gc := range sec.Cards {
-				if gc.Card.ID == oppCreatureID {
-					oppCardRect = gc.Rect
-					foundOpp = true
-				}
-			}
-		}
-	}
-	if !foundOpp {
-		t.Fatalf("did not find opponent creature in graveyard sections")
+	opponentCard, yourCard := cards[0].copyAt(0), cards[0].copyAt(1)
+	if opponentCard.id != oppCreatureID || opponentCard.detail != "Opponent's graveyard" ||
+		yourCard.id != youCreatureID || yourCard.detail != "Your graveyard" {
+		t.Fatal("grouped copies should keep their graveyard and identity")
 	}
 
-	// Click on opponent's Serra Angel
-	s.updateTargetingMouse(oppCardRect.Min.X+5, oppCardRect.Min.Y+5, true, 1024)
+	layout := s.zoneSelector.layout(1024, 768, len(cards))
+	s.updateGraveyardSelector(1024, 768, selectorClick(layout.cardBounds(0)))
+	s.updateGraveyardSelector(1024, 768, selectorClick(layout.selectBounds()))
 
 	if s.isViewingGraveyard() {
 		t.Fatalf("expected graveyard view to close after submitting single target, got isViewingGraveyard=true")

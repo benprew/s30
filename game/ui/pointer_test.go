@@ -18,6 +18,20 @@ func TestPointerClick(t *testing.T) {
 	}
 }
 
+func TestPointerRecognizesTouchRelease(t *testing.T) {
+	pointer := newPointer()
+	position := image.Pt(10, 10)
+	pointer.advance(pointerSample{position: position, down: true, touch: true})
+	pointer.advance(pointerSample{position: position, touch: true})
+	if !pointer.touch || !pointer.Click(image.Rect(0, 0, 20, 20)) {
+		t.Fatal("touch release should identify a tap")
+	}
+	pointer.advance(pointerSample{position: position})
+	if pointer.touch {
+		t.Fatal("the next mouse sample should use mouse input")
+	}
+}
+
 func TestPointerClickRequiresPressAndReleaseInsideBounds(t *testing.T) {
 	bounds := image.Rect(10, 10, 30, 30)
 

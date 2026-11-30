@@ -23,6 +23,7 @@ type Drag struct {
 type pointerSample struct {
 	position image.Point
 	down     bool
+	touch    bool
 }
 
 // pointerManager provides high-level click and drag gestures for mouse and
@@ -39,6 +40,7 @@ type pointerManager struct {
 	longPressed bool
 	holdTicks   int
 	consumed    bool
+	touch       bool
 	activeTouch ebiten.TouchID
 	hasTouch    bool
 }
@@ -58,6 +60,11 @@ func UpdatePointer() {
 // Position returns the pointer's current position.
 func Position() image.Point {
 	return pointer.position
+}
+
+// TouchInput returns true for a touch sample or its release.
+func TouchInput() bool {
+	return pointer.touch
 }
 
 // Pressed reports whether the primary pointer is currently held down.
@@ -129,6 +136,7 @@ func (p *pointerManager) advance(sample pointerSample) {
 	p.longPressed = false
 	p.previous = p.position
 	p.position = sample.position
+	p.touch = sample.touch
 
 	pressed := sample.down && !p.down
 	released := !sample.down && p.down
@@ -180,25 +188,25 @@ func (p *pointerManager) sample() pointerSample {
 		for _, id := range ebiten.AppendTouchIDs(nil) {
 			if id == p.activeTouch {
 				x, y := ebiten.TouchPosition(id)
-				return pointerSample{position: image.Pt(x, y), down: true}
+				return pointerSample{position: image.Pt(x, y), down: true, touch: true}
 			}
 		}
 		for _, id := range inpututil.AppendJustReleasedTouchIDs(nil) {
 			if id == p.activeTouch {
 				x, y := inpututil.TouchPositionInPreviousTick(id)
 				p.hasTouch = false
-				return pointerSample{position: image.Pt(x, y)}
+				return pointerSample{position: image.Pt(x, y), touch: true}
 			}
 		}
 		p.hasTouch = false
-		return pointerSample{position: p.position}
+		return pointerSample{position: p.position, touch: true}
 	}
 
 	if touches := ebiten.AppendTouchIDs(nil); len(touches) > 0 {
 		p.activeTouch = touches[0]
 		p.hasTouch = true
 		x, y := ebiten.TouchPosition(p.activeTouch)
-		return pointerSample{position: image.Pt(x, y), down: true}
+		return pointerSample{position: image.Pt(x, y), down: true, touch: true}
 	}
 
 	x, y := ebiten.CursorPosition()

@@ -194,17 +194,16 @@ type DuelScreen struct {
 	// as a banner at the top of the screen. Empty for ordinary duels.
 	diceNotice string
 
-	choiceRequest  *interactive.ChoiceRequest
-	choiceButtons  []*elements.Button
-	choiceCardImg  *ebiten.Image
-	choiceCardName string
+	choiceRequest *interactive.ChoiceRequest
+	choice        choiceDialog
 
 	selfLifeAnimation     lifeCounterAnimation
 	opponentLifeAnimation lifeCounterAnimation
 
-	stackTargetPage      int
+	zoneSelector         cardSelector
 	viewingGraveyard     *duelPlayer
 	viewingAllGraveyards bool
+	selectingGraveyard   bool
 	concedeConfirm       bool
 	cancelBtn            *elements.Button
 	concedeBtn           *elements.Button
@@ -795,6 +794,7 @@ func (s *DuelScreen) drainChoiceRequests() {
 				return
 			}
 			s.syncStateForChoice()
+			s.clearChoice()
 			s.choiceRequest = &req
 			if logging.Enabled(logging.Duel) {
 				optLabels := make([]string, len(req.Options))
@@ -1271,12 +1271,15 @@ func (s *DuelScreen) Update(W, H int, scale float64) (screenui.ScreenName, scree
 	if s.lastMsg == nil {
 		return screenui.DuelScr, nil, nil
 	}
+	if s.lastMsg.GameOver && s.isViewingGraveyard() {
+		s.closeGraveyardView()
+	}
 	if s.autoPlay || s.autoAssignCombatDamage {
 		s.updateAutomaticAction()
 	}
 
 	if inpututil.IsKeyJustPressed(ebiten.KeySpace) &&
-		s.targetingCardID == uuid.Nil() && !s.isChoosingAbility() && !s.isChoosingX() {
+		s.targetingCardID == uuid.Nil() && !s.isChoosingAbility() && !s.isChoosingX() && !s.isViewingGraveyard() {
 		s.submitPendingAndPass()
 	}
 
@@ -1294,7 +1297,7 @@ func (s *DuelScreen) Update(W, H int, scale float64) (screenui.ScreenName, scree
 	}
 
 	if s.choiceRequest != nil {
-		s.handleChoiceRequest()
+		s.updateChoiceUI(W, H, readSelectorInput())
 		return screenui.DuelScr, nil, nil
 	}
 
@@ -1316,21 +1319,24 @@ func (s *DuelScreen) Update(W, H int, scale float64) (screenui.ScreenName, scree
 		}
 	}
 
-	pointerPosition := ui.Position()
-	mx, my := pointerPosition.X, pointerPosition.Y
-	clicked := ui.Click(image.Rect(0, 0, W, H))
-
 	if s.isChoosingStackTarget() {
-		s.updateStackTargetMouse(mx, my, clicked, W, H)
+		s.updateStackTargetSelector(W, H, readSelectorInput())
+		return screenui.DuelScr, nil, nil
+	}
+	if s.isViewingGraveyard() {
+		s.updateGraveyardSelector(W, H, readSelectorInput())
 		return screenui.DuelScr, nil, nil
 	}
 
+	pointerPosition := ui.Position()
+	mx, my := pointerPosition.X, pointerPosition.Y
+	clicked := ui.Click(image.Rect(0, 0, W, H))
 	if clicked && s.handlePhaseClick(mx, my) {
 		return screenui.DuelScr, nil, nil
 	}
 
 	if s.targetingCardID != uuid.Nil() {
-		s.updateTargetingMouse(mx, my, clicked, W)
+		s.updateTargetingMouse(mx, my, clicked)
 	} else {
 		s.updateMouse(mx, my, clicked)
 		s.updateHoverPreview(mx, my)
@@ -1418,10 +1424,7 @@ func (s *DuelScreen) respondToAutoChoice() {
 	response := ai.RespondToChoice(s.human.BasePlayer, s.game, *s.choiceRequest)
 	select {
 	case s.human.ChoiceResponses() <- response:
-		s.choiceRequest = nil
-		s.choiceButtons = nil
-		s.choiceCardImg = nil
-		s.choiceCardName = ""
+		s.clearChoice()
 	default:
 	}
 }
@@ -1432,7 +1435,11 @@ func (s *DuelScreen) handleEscape() {
 		return
 	}
 	if s.isViewingGraveyard() {
-		s.closeGraveyardView()
+		if s.selectingGraveyard {
+			s.exitTargetingMode()
+		} else {
+			s.closeGraveyardView()
+		}
 		return
 	}
 	if s.isChoosingAbility() {
@@ -2210,107 +2217,8 @@ func (s *DuelScreen) autoTargetStackSpell(opt interactive.ActionOption) (uuid.UU
 	return opt.ValidTargets[0], true
 }
 
-func (s *DuelScreen) isViewingGraveyard() bool {
-	return s.viewingGraveyard != nil || s.viewingAllGraveyards
-}
-
-func (s *DuelScreen) closeGraveyardView() {
-	s.viewingGraveyard = nil
-	s.viewingAllGraveyards = false
-}
-
-func (s *DuelScreen) displayedGraveyardPlayers() []*duelPlayer {
-	if s.viewingAllGraveyards {
-		var players []*duelPlayer
-		for _, dp := range []*duelPlayer{s.opponent, s.self} {
-			if ps := s.playerState(dp); ps != nil && len(ps.Graveyard) > 0 {
-				players = append(players, dp)
-			}
-		}
-		return players
-	}
-	if s.viewingGraveyard != nil {
-		return []*duelPlayer{s.viewingGraveyard}
-	}
-	return nil
-}
-
-type graveyardViewCard struct {
-	Player *duelPlayer
-	Card   interactive.CardState
-	Index  int
-	Rect   image.Rectangle
-}
-
-type graveyardViewSection struct {
-	Player   *duelPlayer
-	Title    string
-	TitlePos image.Point
-	Cards    []graveyardViewCard
-}
-
-func (s *DuelScreen) graveyardViewLayout(W int) []graveyardViewSection {
-	players := s.displayedGraveyardPlayers()
-	if len(players) == 0 {
-		return nil
-	}
-
-	const (
-		cardW  = domain.CardArtWidth
-		cardH  = domain.CardArtHeight
-		gap    = 12
-		topY   = 24
-		titleH = 36
-	)
-
-	cols := max((W-gap)/(cardW+gap), 1)
-	totalW := cols*cardW + (cols-1)*gap
-	startX := (W - totalW) / 2
-
-	currentY := topY
-	var sections []graveyardViewSection
-
-	for _, dp := range players {
-		ps := s.playerState(dp)
-		if ps == nil || len(ps.Graveyard) == 0 {
-			continue
-		}
-
-		title := fmt.Sprintf("%s's Graveyard (%d)", dp.name, len(ps.Graveyard))
-		sec := graveyardViewSection{
-			Player:   dp,
-			Title:    title,
-			TitlePos: image.Point{X: startX, Y: currentY},
-		}
-		currentY += titleH
-
-		for i, c := range ps.Graveyard {
-			col := i % cols
-			row := i / cols
-
-			x := startX + col*(cardW+gap)
-			y := currentY + row*(cardH+gap)
-			rect := image.Rect(x, y, x+cardW, y+cardH)
-
-			sec.Cards = append(sec.Cards, graveyardViewCard{
-				Player: dp,
-				Card:   c,
-				Index:  i,
-				Rect:   rect,
-			})
-		}
-
-		rows := (len(ps.Graveyard) + cols - 1) / cols
-		currentY += rows*(cardH+gap) + 16
-
-		sections = append(sections, sec)
-	}
-
-	return sections
-}
-
 func (s *DuelScreen) enterTargetingMode(id uuid.UUID, name string, actions []interactive.ActionOption) {
-	s.stackTargetPage = 0
+	s.closeGraveyardView()
 	s.targetingCardID = id
 	s.targetingAction = interactive.ActionOption{}
 	s.targetingActions = make(map[uuid.UUID]interactive.ActionOption)
@@ -2332,35 +2240,16 @@ func (s *DuelScreen) enterTargetingMode(id uuid.UUID, name string, actions []int
 	s.loadCardPreviewInstance(name, id.String())
 
 	if s.lastMsg != nil && s.lastMsg.State != nil {
-		hasSelfGrave := false
-		for _, c := range s.lastMsg.State.You.Graveyard {
-			if _, ok := s.targetingActions[c.ID]; ok {
-				hasSelfGrave = true
-				break
-			}
-		}
-		hasOppGrave := false
-		for _, c := range s.lastMsg.State.Opponent.Graveyard {
-			if _, ok := s.targetingActions[c.ID]; ok {
-				hasOppGrave = true
-				break
-			}
-		}
-		isAnyGraveyard := false
-		if s.targetingAction.TargetType != nil {
-			if _, ok := s.targetingAction.TargetType.(*mage.AnyGraveyardCardTarget); ok {
-				isAnyGraveyard = true
-			}
-		}
+		hasSelfGrave := s.hasGraveyardTargets(s.lastMsg.State.You.Graveyard)
+		hasOppGrave := s.hasGraveyardTargets(s.lastMsg.State.Opponent.Graveyard)
+		s.selectingGraveyard = hasSelfGrave || hasOppGrave
+		_, isAnyGraveyard := s.targetingAction.TargetType.(*mage.AnyGraveyardCardTarget)
 		if (hasSelfGrave && hasOppGrave) || (isAnyGraveyard && (hasSelfGrave || hasOppGrave)) {
 			s.viewingAllGraveyards = true
-			s.viewingGraveyard = nil
 		} else if hasSelfGrave {
 			s.viewingGraveyard = s.self
-			s.viewingAllGraveyards = false
 		} else if hasOppGrave {
 			s.viewingGraveyard = s.opponent
-			s.viewingAllGraveyards = false
 		}
 	}
 }
@@ -2469,47 +2358,7 @@ func (s *DuelScreen) submitTargetingAction() bool {
 	return true
 }
 
-func graveyardCardBounds(i, W int) image.Rectangle {
-	const cardW = domain.CardArtWidth
-	const cardH = domain.CardArtHeight
-	const gap = 12
-	const startY = 60
-	cols := max((W-gap)/(cardW+gap), 1)
-	totalW := cols*cardW + (cols-1)*gap
-	startX := (W - totalW) / 2
-	col := i % cols
-	row := i / cols
-	x := startX + col*(cardW+gap)
-	y := startY + row*(cardH+gap)
-	return image.Rect(x, y, x+cardW, y+cardH)
-}
-
-func (s *DuelScreen) handleGraveyardTargetClick(mx, my, W int) bool {
-	if !s.isViewingGraveyard() {
-		return false
-	}
-	sections := s.graveyardViewLayout(W)
-	for _, sec := range sections {
-		for _, gc := range sec.Cards {
-			if image.Pt(mx, my).In(gc.Rect) {
-				if _, ok := s.targetingActions[gc.Card.ID]; ok {
-					s.selectTarget(gc.Card.ID)
-					s.loadCardPreviewInstance(gc.Card.Name, gc.Card.ID.String())
-					minTargets, maxTargets := s.targetBounds()
-					if minTargets == 1 && maxTargets == 1 && len(s.selectedTargetIDs) == 1 {
-						if s.submitTargetingAction() {
-							s.exitTargetingMode()
-						}
-					}
-				}
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func (s *DuelScreen) updateTargetingMouse(mx, my int, clicked bool, W int) {
+func (s *DuelScreen) updateTargetingMouse(mx, my int, clicked bool) {
 	if !clicked {
 		return
 	}
@@ -2528,16 +2377,6 @@ func (s *DuelScreen) updateTargetingMouse(mx, my int, clicked bool, W int) {
 	msgBarLeft := duelBoardX + 52
 	if len(s.selectedTargetIDs) > 0 && mx >= msgBarLeft && my >= msgBarTop && my < msgBarTop+20 {
 		s.selectedTargetIDs = nil
-		return
-	}
-
-	if s.isViewingGraveyard() {
-		if s.handleGraveyardTargetClick(mx, my, W) {
-			return
-		}
-		if !s.handleGraveyardClick(mx, my) {
-			s.closeGraveyardView()
-		}
 		return
 	}
 
@@ -2739,13 +2578,6 @@ func (s *DuelScreen) damageAssignmentOrder() []uuid.UUID {
 }
 
 func (s *DuelScreen) handleClick(mx, my int) {
-	if s.isViewingGraveyard() {
-		if !s.handleGraveyardClick(mx, my) {
-			s.closeGraveyardView()
-		}
-		return
-	}
-
 	if s.handleGraveyardClick(mx, my) {
 		return
 	}
@@ -2765,84 +2597,6 @@ func (s *DuelScreen) handleClick(mx, my int) {
 	}
 
 	s.handleCardClick(mx, my)
-}
-
-func (s *DuelScreen) handleChoiceRequest() {
-	if s.choiceRequest == nil {
-		return
-	}
-
-	if s.choiceButtons == nil {
-		s.initChoiceUI()
-	}
-
-	s.updateChoiceUI()
-}
-
-func (s *DuelScreen) initChoiceUI() {
-	req := s.choiceRequest
-
-	btnSprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
-	if err != nil {
-		logging.Printf(logging.Duel, "Error loading choice button sprites: %v\n", err)
-		return
-	}
-
-	fontFace := &text.GoTextFace{Source: fonts.MtgFont, Size: 16}
-	s.choiceButtons = make([]*elements.Button, len(req.Options))
-	for i, opt := range req.Options {
-		label := fmt.Sprintf("%d. %s", i+1, opt.Label)
-		btn := elements.NewButton(btnSprites[0][0], btnSprites[0][1], btnSprites[0][2], 0, 0, 1.0)
-		btn.ButtonText = elements.ButtonText{
-			Text:      label,
-			Font:      fontFace,
-			TextColor: color.White,
-			HAlign:    elements.AlignCenter,
-			VAlign:    elements.AlignMiddle,
-		}
-		s.choiceButtons[i] = btn
-	}
-
-	s.choiceCardName = req.Reason
-	s.choiceCardImg = s.cardArtImg(s.getDomainCard(req.Reason), req.Reason, domain.CardViewFull)
-}
-
-func (s *DuelScreen) updateChoiceUI() {
-	req := s.choiceRequest
-
-	for i := range req.Options {
-		key := ebiten.Key1 + ebiten.Key(i)
-		if i < 9 && inpututil.IsKeyJustPressed(key) {
-			s.respondToChoice(i)
-			return
-		}
-	}
-
-	btnW := 0
-	if len(s.choiceButtons) > 0 {
-		btnW = s.choiceButtons[0].Normal.Bounds().Dx()
-	}
-	cardH := 0
-	if s.choiceCardImg != nil {
-		cardH = s.choiceCardImg.Bounds().Dy()
-	}
-
-	centerX := 512
-	titleH := 30
-	cardTopY := 768/2 - (cardH+titleH+len(s.choiceButtons)*40)/2
-	btnStartY := cardTopY + titleH + cardH + 10
-
-	for i, btn := range s.choiceButtons {
-		btnX := centerX - btnW/2
-		btnY := btnStartY + i*40
-		btn.MoveTo(btnX, btnY)
-		opts := &ebiten.DrawImageOptions{}
-		btn.Update(opts, 1.0, 1024, 768)
-		if btn.IsClicked() {
-			s.respondToChoice(i)
-			return
-		}
-	}
 }
 
 func (s *DuelScreen) respondToChoice(index int) {
@@ -2884,50 +2638,7 @@ func (s *DuelScreen) respondToChoice(index int) {
 		}
 	}
 
-	s.choiceRequest = nil
-	s.choiceButtons = nil
-	s.choiceCardImg = nil
-	s.choiceCardName = ""
-}
-
-func (s *DuelScreen) drawChoiceUI(screen *ebiten.Image, W, H int) {
-	if s.choiceRequest == nil || s.choiceButtons == nil {
-		return
-	}
-
-	vector.FillRect(screen, 0, 0, float32(W), float32(H), color.RGBA{0, 0, 0, 160}, false)
-
-	centerX := float64(W) / 2
-
-	cardH := 0
-	if s.choiceCardImg != nil {
-		cardH = s.choiceCardImg.Bounds().Dy()
-	}
-	titleH := 30
-	totalH := titleH + cardH + 10 + len(s.choiceButtons)*40
-	startY := float64(H)/2 - float64(totalH)/2
-
-	reasonText := s.choiceCardName
-	if reasonText == "" {
-		reasonText = "Choose"
-	}
-	title := elements.NewText(24, reasonText, 0, int(startY))
-	title.HAlign = elements.AlignCenter
-	title.BoundsW = float64(W)
-	title.Color = color.White
-	title.Draw(screen, &ebiten.DrawImageOptions{}, 1.0)
-
-	if s.choiceCardImg != nil {
-		cardW := float64(s.choiceCardImg.Bounds().Dx())
-		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Translate(centerX-cardW/2, startY+float64(titleH))
-		screen.DrawImage(s.choiceCardImg, op)
-	}
-
-	btnOpts := &ebiten.DrawImageOptions{}
-	for _, btn := range s.choiceButtons {
-		btn.Draw(screen, btnOpts, 1.0)
-	}
+	s.clearChoice()
 }
 
 func (s *DuelScreen) loadCardPreviewByName(name string) {
@@ -3086,9 +2797,14 @@ func (s *DuelScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
 	s.drawCardPreview(screen, H)
 	s.drawDiceNotice(screen, W)
 	s.drawSpellAnimations(screen, W, H)
-	s.drawGraveyardView(screen, W, H)
-	s.drawStackTargetView(screen, W, H)
-	s.drawChoiceUI(screen, W, H)
+	switch {
+	case s.choiceRequest != nil:
+		s.drawChoiceUI(screen, W, H)
+	case s.isChoosingStackTarget():
+		s.drawStackTargetView(screen, W, H)
+	case s.isViewingGraveyard():
+		s.drawGraveyardView(screen, W, H)
+	}
 	s.drawXChoosingUI(screen, W, H)
 	s.drawAbilityChoosingUI(screen, W, H)
 	s.drawConcedeUI(screen, W, H)
@@ -3184,49 +2900,6 @@ func (s *DuelScreen) drawDiceNotice(screen *ebiten.Image, W int) {
 	txt := elements.NewText(16, s.diceNotice, int(bx+padX), int(by+padY))
 	txt.Color = color.RGBA{240, 220, 130, 255}
 	txt.Draw(screen, &ebiten.DrawImageOptions{}, 1.0)
-}
-
-func (s *DuelScreen) drawGraveyardView(screen *ebiten.Image, W, H int) {
-	if !s.isViewingGraveyard() {
-		return
-	}
-	sections := s.graveyardViewLayout(W)
-	if len(sections) == 0 {
-		return
-	}
-
-	vector.FillRect(screen, 0, 0, float32(W), float32(H), color.RGBA{0, 0, 0, 200}, false)
-
-	for _, sec := range sections {
-		titleTxt := elements.NewText(22, sec.Title, 0, sec.TitlePos.Y)
-		titleTxt.HAlign = elements.AlignCenter
-		titleTxt.BoundsW = float64(W)
-		titleTxt.Color = color.White
-		titleTxt.Draw(screen, &ebiten.DrawImageOptions{}, 1.0)
-
-		for _, gc := range sec.Cards {
-			img := s.getCardArtImg(gc.Card.Name, gc.Card.ID.String(), domain.CardViewArtOnly)
-			if img == nil {
-				continue
-			}
-			opts := &ebiten.DrawImageOptions{}
-			opts.GeoM.Translate(float64(gc.Rect.Min.X), float64(gc.Rect.Min.Y))
-			screen.DrawImage(img, opts)
-
-			if s.targetingCardID != uuid.Nil() {
-				if _, isTarget := s.targetingActions[gc.Card.ID]; isTarget {
-					borderColor := color.RGBA{255, 255, 0, 255}
-					strokeW := float32(2)
-					if s.targetSelected(gc.Card.ID) {
-						borderColor = color.RGBA{0, 255, 0, 255}
-						strokeW = 3
-					}
-					vector.StrokeRect(screen, float32(gc.Rect.Min.X), float32(gc.Rect.Min.Y),
-						float32(gc.Rect.Dx()), float32(gc.Rect.Dy()), strokeW, borderColor, false)
-				}
-			}
-		}
-	}
 }
 
 func (s *DuelScreen) drawPhasePanel(screen *ebiten.Image) {
@@ -3978,12 +3651,9 @@ func (s *DuelScreen) handleGraveyardClick(mx, my int) bool {
 		if ps == nil || len(ps.Graveyard) == 0 {
 			return false
 		}
-		if s.viewingGraveyard == dp && !s.viewingAllGraveyards {
-			s.closeGraveyardView()
-		} else {
-			s.viewingGraveyard = dp
-			s.viewingAllGraveyards = false
-		}
+		s.closeGraveyardView()
+		s.viewingGraveyard = dp
+		s.selectingGraveyard = s.hasGraveyardTargets(ps.Graveyard)
 		return true
 	}
 	return false

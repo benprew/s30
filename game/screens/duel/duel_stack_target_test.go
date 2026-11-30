@@ -1,12 +1,25 @@
 package duel
 
 import (
+	"fmt"
+	"image"
 	"testing"
 	"uuid"
 
 	"github.com/benprew/mage-go/pkg/mage"
 	"github.com/benprew/mage-go/pkg/mage/interactive"
 )
+
+func selectorClick(rect image.Rectangle) selectorInput {
+	point := rect.Min.Add(rect.Size().Div(2))
+	return selectorInput{position: point, click: func(bounds image.Rectangle) bool { return point.In(bounds) }}
+}
+
+func selectorTap(rect image.Rectangle) selectorInput {
+	in := selectorClick(rect)
+	in.touch = true
+	return in
+}
 
 func newTestHuman() (*interactive.HumanPlayer, chan interactive.PriorityAction) {
 	fromTUI := make(chan interactive.PriorityAction, 1)
@@ -35,11 +48,51 @@ func newStackTargetScreen(count int) (*DuelScreen, interactive.ActionOption, cha
 			controller = "Enemy"
 		}
 		state.StackItems = append(state.StackItems, interactive.StackItemState{
-			ID: id.String(), Name: "Stack spell", Controller: controller,
+			ID: id.String(), Name: fmt.Sprintf("Stack spell %d", i), Controller: controller,
 		})
 	}
 	s := &DuelScreen{human: human, lastMsg: &interactive.GameMsg{State: state}}
 	return s, action, responses
+}
+
+func TestStackTargetGroupsSameNameSpells(t *testing.T) {
+	s, action, responses := newStackTargetScreen(4)
+	items := s.lastMsg.State.StackItems
+	items[0].Name, items[2].Name, items[3].Name = "Fireball", "Fireball", "Fireball"
+	items[0].Controller = "Enemy"
+	items[0].XValue, items[2].XValue = 1, 4
+	items[0].Targets = []string{"You"}
+	action.ValidTargets = action.ValidTargets[:3]
+	action.NeedsX = true
+	action.XTargetOptions = []mage.SpellTargetOption{
+		{XValue: 2, Candidates: [][]uuid.UUID{{action.ValidTargets[0]}}},
+		{XValue: 5, Candidates: [][]uuid.UUID{{action.ValidTargets[2]}}},
+	}
+	s.enterTargetingMode(action.CardID, action.CardName, []interactive.ActionOption{action})
+	cards := s.stackTargetCards()
+	if len(cards) != 2 || cards[0].id != action.ValidTargets[2] || cards[0].copyCount() != 2 {
+		t.Fatalf("expected two groups with the top Fireball first, got %v", cards)
+	}
+	firstCast := cards[0].copyAt(1)
+	if firstCast.id != action.ValidTargets[0] || firstCast.detail != "Enemy · Stack 4 · X = 1" || firstCast.note != "Targets You" {
+		t.Fatalf("earlier Fireball lost its stack details: %+v", firstCast)
+	}
+	layout := s.zoneSelector.layout(1024, 768, len(cards))
+	s.updateStackTargetSelector(1024, 768, selectorClick(layout.cardBounds(0)))
+	_, next := layout.copyBounds(true)
+	s.updateStackTargetSelector(1024, 768, selectorClick(next))
+	if s.zoneSelector.previewID != firstCast.id || len(responses) != 0 {
+		t.Fatal("choosing a copy should magnify it before submitting a target")
+	}
+	s.updateStackTargetSelector(1024, 768, selectorClick(layout.selectBounds()))
+	select {
+	case got := <-responses:
+		if len(got.Targets) != 1 || got.Targets[0] != firstCast.id || got.XValue != 2 {
+			t.Fatalf("submitted action = %+v, want the earlier Fireball at X = 2", got)
+		}
+	default:
+		t.Fatal("Select should submit the previewed copy")
+	}
 }
 
 func TestStackTargetChooserSelectsLegalSpell(t *testing.T) {
@@ -50,16 +103,18 @@ func TestStackTargetChooserSelectsLegalSpell(t *testing.T) {
 	if !s.isChoosingStackTarget() {
 		t.Fatal("expected the stack target chooser")
 	}
-	cards, pages := s.stackTargetLayout(1024, 768)
-	if len(cards) != 2 || pages != 1 {
-		t.Fatalf("layout has %d cards and %d pages", len(cards), pages)
+	cards := s.stackTargetCards()
+	layout := s.zoneSelector.layout(1024, 768, len(cards))
+	if len(cards) != 2 || layout.maxScroll != 0 {
+		t.Fatalf("layout has %d cards and %d scrollable rows", len(cards), layout.maxScroll)
 	}
-	want, err := uuid.Parse(cards[1].Item.ID)
-	if err != nil {
-		t.Fatal(err)
+	want := cards[1].id
+	click := selectorClick(layout.cardBounds(1))
+	s.updateStackTargetSelector(1024, 768, selectorInput{position: click.position})
+	if s.zoneSelector.previewID != want || len(responses) != 0 {
+		t.Fatal("hover should magnify the spell without submitting it")
 	}
-	point := cards[1].Rect.Min.Add(cards[1].Rect.Size().Div(2))
-	s.updateStackTargetMouse(point.X, point.Y, true, 1024, 768)
+	s.updateStackTargetSelector(1024, 768, click)
 	select {
 	case got := <-responses:
 		if len(got.Targets) != 1 || got.Targets[0] != want {
@@ -70,6 +125,34 @@ func TestStackTargetChooserSelectsLegalSpell(t *testing.T) {
 	}
 	if s.isChoosingStackTarget() || s.targetingCardID != uuid.Nil() {
 		t.Fatal("chooser should close after selection")
+	}
+}
+
+func TestStackTargetTouchRequiresConfirmation(t *testing.T) {
+	s, action, responses := newStackTargetScreen(2)
+	s.enterTargetingMode(action.CardID, action.CardName, []interactive.ActionOption{action})
+	cards := s.stackTargetCards()
+	layout := s.zoneSelector.layout(1024, 768, len(cards))
+	button := layout.selectBounds()
+	if !button.In(layout.previewBounds) {
+		t.Fatalf("Select button %v must fit inside preview %v", button, layout.previewBounds)
+	}
+	s.updateStackTargetSelector(1024, 768, selectorTap(button))
+	first := selectorTap(layout.cardBounds(0))
+	s.updateStackTargetSelector(1024, 768, first)
+	s.updateStackTargetSelector(1024, 768, selectorTap(layout.cardBounds(1)))
+	s.updateStackTargetSelector(1024, 768, selectorInput{position: first.position})
+	if len(responses) != 0 || !s.isChoosingStackTarget() || s.zoneSelector.previewID != cards[1].id {
+		t.Fatal("card taps should change the preview and wait for confirmation")
+	}
+	s.updateStackTargetSelector(1024, 768, selectorTap(button))
+	select {
+	case got := <-responses:
+		if len(got.Targets) != 1 || got.Targets[0] != cards[1].id {
+			t.Fatalf("targets = %v, want the spell in the preview", got.Targets)
+		}
+	default:
+		t.Fatal("Select should submit the previewed spell")
 	}
 }
 
@@ -98,14 +181,15 @@ func TestStackTargetSelectionUsesEngineX(t *testing.T) {
 			if s.isChoosingX() || !s.isChoosingStackTarget() {
 				t.Fatal("the stack target chooser must open when the target determines X")
 			}
-			cards, _ := s.stackTargetLayout(1024, 768)
+			cards := s.stackTargetCards()
 			if len(cards) != len(action.ValidTargets) {
 				t.Fatalf("chooser has %d cards, want %d", len(cards), len(action.ValidTargets))
 			}
 			target := action.ValidTargets[i]
-			for _, card := range cards {
-				if card.ID == target {
-					s.updateStackTargetMouse(card.Rect.Min.X+1, card.Rect.Min.Y+1, true, 1024, 768)
+			layout := s.zoneSelector.layout(1024, 768, len(cards))
+			for i, card := range cards {
+				if card.id == target {
+					s.updateStackTargetSelector(1024, 768, selectorClick(layout.cardBounds(i)))
 					break
 				}
 			}
@@ -125,15 +209,19 @@ func TestStackTargetChooserPagesAndCancels(t *testing.T) {
 	s, action, responses := newStackTargetScreen(50)
 	s.enterTargetingMode(action.CardID, action.CardName, []interactive.ActionOption{action})
 	s.xChosenValue = 3
-	first, pages := s.stackTargetLayout(1024, 768)
-	if pages < 2 {
+	cards := s.stackTargetCards()
+	first := s.zoneSelector.layout(1024, 768, len(cards))
+	if first.maxScroll == 0 {
 		t.Fatal("expected multiple pages")
 	}
-	_, next := stackTargetPageBounds(1024, 768)
-	s.updateStackTargetMouse(next.Min.X+1, next.Min.Y+1, true, 1024, 768)
-	second, _ := s.stackTargetLayout(1024, 768)
-	if len(second) == 0 || second[0].Item.ID == first[0].Item.ID {
-		t.Fatal("next page should show different targets")
+	if first.end-first.first != 36 {
+		t.Fatalf("first view has %d stack targets, want 36", first.end-first.first)
+	}
+	_, next := duelPageButtonBounds(first.centerX, 768)
+	s.updateStackTargetSelector(1024, 768, selectorClick(next))
+	second := s.zoneSelector.layout(1024, 768, len(cards))
+	if second.first <= first.first || second.end != len(cards) || second.previewBounds != first.previewBounds {
+		t.Fatal("next page should reveal the last stack target in the same grid")
 	}
 	s.handleEscape()
 	if s.isChoosingStackTarget() || s.targetingCardID != uuid.Nil() {
@@ -213,12 +301,13 @@ func TestStackTargetActionPaths(t *testing.T) {
 					if !s.isChoosingStackTarget() {
 						t.Fatal("multiple legal targets should open the chooser")
 					}
-					cards, _ := s.stackTargetLayout(1024, 768)
+					cards := s.stackTargetCards()
 					if len(cards) != len(action.ValidTargets) {
 						t.Fatalf("chooser has %d cards, want %d", len(cards), len(action.ValidTargets))
 					}
-					want = cards[0].ID
-					s.updateStackTargetMouse(cards[0].Rect.Min.X+1, cards[0].Rect.Min.Y+1, true, 1024, 768)
+					want = cards[0].id
+					layout := s.zoneSelector.layout(1024, 768, len(cards))
+					s.updateStackTargetSelector(1024, 768, selectorClick(layout.cardBounds(0)))
 				}
 				if s.targetingCardID != uuid.Nil() {
 					t.Fatal("target selection should be complete")
