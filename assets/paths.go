@@ -7,6 +7,7 @@ const (
 	PathMagicSymTTF = "fonts/PlanewalkerDings-Pl9d.ttf"
 
 	// Card data
+	PathCardsPlainJSON = "card_info/scryfall_cards.json"
 	PathCardsJSON      = "card_info/scryfall_cards.json.zst"
 	PathTokenCardsJSON = "card_info/token_cards.json"
 
@@ -60,6 +61,7 @@ const (
 
 	// Configs
 	PathCardTiersTOML = "configs/card_tiers.toml"
+	PathWorldTOML     = "configs/world.toml"
 
 	// Duel screens
 	PathStatbutt          = "art/screens/Statbutt.spr.png"
@@ -99,12 +101,14 @@ const (
 	PathStartMenu3but   = "art/screens/start/Menu3but.pic.png"
 
 	// Card images and text
-	PathCardBlank    = "art/card/Cardbk_Gold.pic.png"
-	PathAdvblocksTXT = "text/Advblocks.txt"
+	PathCardBlank     = "art/card/Cardbk_Gold.pic.png"
+	PathCardImagesZip = "art/cardimages.zip"
+	PathAdvblocksTXT  = "text/Advblocks.txt"
 )
 
 // Directory path constants for asset collections under assets/.
 const (
+	DirCardImages    = "art/cardimages"
 	DirCharacters    = "art/screens/world/characters"
 	DirMiniMap       = "art/screens/mini_map"
 	DirRogueVisages  = "art/rogues"

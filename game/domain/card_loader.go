@@ -55,24 +55,25 @@ type ParsedCardsFile struct {
 	Parsed []ParsedCardJSON `json:"parsed"`
 }
 
-func LoadCardDatabase(reader io.Reader) []*Card {
-	decompressedReader, err := decompress(reader)
-	if err != nil {
-		log.Fatalf("Error decompressing card data: %v", err)
-		return nil
+func decodeCardDatabase(reader io.Reader, compressed bool, tiers map[string]CardTier) ([]*Card, error) {
+	src := reader
+	if compressed {
+		decompressedReader, err := decompress(reader)
+		if err != nil {
+			return nil, fmt.Errorf("decompress card data: %w", err)
+		}
+		src = decompressedReader
 	}
 
 	var cardJSONArray []*CardJSON
-	decoder := json.NewDecoder(decompressedReader)
-	err = decoder.Decode(&cardJSONArray)
-	if err != nil {
-		log.Fatalf("Error unmarshalling card data: %v", err)
-		return nil
+	decoder := json.NewDecoder(src)
+	if err := decoder.Decode(&cardJSONArray); err != nil {
+		return nil, fmt.Errorf("decode card data: %w", err)
 	}
 
 	cards := make([]*Card, 0, len(cardJSONArray))
 	for _, cardJSON := range cardJSONArray {
-		cards = append(cards, cardJSON.ToCard())
+		cards = append(cards, cardJSON.toCardWithTiers(tiers))
 	}
 
 	sort.Slice(cards, func(i, j int) bool {
@@ -80,7 +81,15 @@ func LoadCardDatabase(reader io.Reader) []*Card {
 	})
 
 	fmt.Printf("Loaded %d cards\n", len(cards))
+	return cards, nil
+}
 
+func LoadCardDatabase(reader io.Reader) []*Card {
+	cards, err := decodeCardDatabase(reader, true, cardNameToTier)
+	if err != nil {
+		log.Fatalf("Error loading card data: %v", err)
+		return nil
+	}
 	return cards
 }
 
@@ -172,10 +181,14 @@ func decompress(input io.Reader) (io.Reader, error) {
 
 // ToCard converts a CardJSON struct to a Card struct for use in the game
 func (cj *CardJSON) ToCard() *Card {
+	return cj.toCardWithTiers(cardNameToTier)
+}
+
+func (cj *CardJSON) toCardWithTiers(tiers map[string]CardTier) *Card {
 	// Convert string power/toughness to int, handling special cases
 	power := convertPowerToughness(cj.Power)
 	toughness := convertPowerToughness(cj.Toughness)
-	price := CalculateCardPrice(cj.CardName, cj.TypeLine, toFloat(cj.PriceUSD))
+	price := calculateCardPriceWithTiers(cj.CardName, cj.TypeLine, toFloat(cj.PriceUSD), tiers)
 
 	card := &Card{
 		CardName:          cj.CardName,
@@ -284,11 +297,15 @@ func convertPowerToughness(value string) int {
 // CalculateCardPrice computes the gold purchase price of a card based on its
 // power tier, card type, and real-world market value (priceUSD).
 func CalculateCardPrice(cardName string, typeLine string, priceUSD float64) int {
+	return calculateCardPriceWithTiers(cardName, typeLine, priceUSD, cardNameToTier)
+}
+
+func calculateCardPriceWithTiers(cardName string, typeLine string, priceUSD float64, tiers map[string]CardTier) int {
 	if isBasicLandNameOrType(cardName, typeLine) {
 		return 30
 	}
 
-	tier, ok := CardTierForName(cardName)
+	tier, ok := tiers[cardName]
 	if !ok {
 		tier = TierF
 	}

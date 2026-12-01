@@ -108,7 +108,7 @@ func RandomDualLand(color ColorMask) *Card {
 	}
 	rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
 	for _, name := range pool {
-		if card := FindCardByName(name); card != nil {
+		if card := FindCardByName(name); card != nil && card.CanAppearInRandomReward() {
 			return card
 		}
 	}
@@ -124,7 +124,7 @@ func RandomNonBasicLand(color ColorMask) *Card {
 	var preferredRestricted, allRestricted []*Card
 	seen := make(map[string]bool)
 	for _, c := range CARDS {
-		if !IsNonBasicLand(c) || seen[c.CardName] {
+		if !IsNonBasicLand(c) || seen[c.CardName] || !c.CanAppearInRandomReward() {
 			continue
 		}
 		seen[c.CardName] = true

@@ -645,6 +645,20 @@ func (am *AudioManager) StopBGM() {
 	am.currentBGM = BGMNone
 }
 
+// Reload stops active playback and clears decoded audio caches so overridden
+// audio assets take effect.
+func (am *AudioManager) Reload() {
+	if am == nil {
+		return
+	}
+	am.StopBGM()
+	clear(am.sfxBytes)
+	clear(am.footstepBytes)
+	clear(am.birdBytes)
+	clear(am.landBytes)
+	clear(am.ambientCache)
+}
+
 // SetVolume sets BGM and SFX volumes (0.0 to 1.0).
 func (am *AudioManager) SetVolume(bgm, sfx float64) {
 	am.bgmVolume = clamp(bgm, 0, 1)

@@ -25,7 +25,7 @@ import (
 //go:embed art/screens/city/Buycards.png art/screens/city/Smbuybttn.png art/screens/city/Smbuybttn_map.json art/screens/city/Wiseman3.pic.png
 //go:embed art/screens/Buybuttons.spr.png art/screens/Amsprite.spr.png
 //go:embed art/screens/mini_map/*.png art/screens/mini_map/Mapbttns_map.json
-//go:embed art/rogues/*.png configs/rogues/*.toml configs/card_tiers.toml configs/quests/*.toml
+//go:embed art/rogues/*.png configs/rogues/*.toml configs/card_tiers.toml configs/world.toml configs/quests/*.toml
 //go:embed art/screens/duel/*.png art/screens/Statbutt.spr.png
 //go:embed art/screens/duel_ante/*.png art/screens/duel_ante/Prdfrmb_map.json art/screens/duel_ante/Prdfrma_map.json
 //go:embed art/screens/duel_win/Winbak01.pic.png art/screens/duel_win/Endplak.pic.png

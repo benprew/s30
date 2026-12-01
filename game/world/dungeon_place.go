@@ -162,15 +162,6 @@ func farFrom(p image.Point, others []image.Point, minDistance int) bool {
 }
 
 func dungeonName(idx int) string {
-	names := []string{
-		"Whispering Crypt",
-		"Blackthorn Hold",
-		"Sunken Vault",
-		"Ember Spire",
-		"Frostbite Warren",
-		"Hollow Reliquary",
-		"Gloom Bastion",
-		"Verdant Sanctum",
-	}
+	names := domain.WorldCfg.Dungeons.Names
 	return names[idx%len(names)]
 }

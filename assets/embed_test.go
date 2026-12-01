@@ -92,6 +92,7 @@ func TestAllAssetPathsExistInBaseFS(t *testing.T) {
 		PathMiniMapFrameSprite,
 		PathMiniMapFrameSpriteMap,
 		PathCardTiersTOML,
+		PathWorldTOML,
 		PathStatbutt,
 		PathDuelAnteBorder,
 		PathDuelAnteBorderMap,

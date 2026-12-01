@@ -13,16 +13,40 @@ import (
 var MtgFont = mkFont(assets.PathMagicTTF)
 var MtgSymFont = mkFont(assets.PathMagicSymTTF)
 
-func mkFont(assetPath string) *text.GoTextFaceSource {
+func loadFont(assetPath string) (*text.GoTextFaceSource, error) {
 	fontBytes, err := assets.ReadFile(assetPath)
 	if err != nil {
-		panic(fmt.Errorf("failed to read font %q: %w", assetPath, err))
+		return nil, fmt.Errorf("read font %q: %w", assetPath, err)
 	}
 	font, err := text.NewGoTextFaceSource(bytes.NewReader(fontBytes))
 	if err != nil {
-		panic(fmt.Errorf("failed to create font source: %w", err))
+		return nil, fmt.Errorf("create font source %q: %w", assetPath, err)
+	}
+	return font, nil
+}
+
+func mkFont(assetPath string) *text.GoTextFaceSource {
+	font, err := loadFont(assetPath)
+	if err != nil {
+		panic(err)
 	}
 	return font
+}
+
+// Reload reloads both font faces from the active asset filesystem. Existing
+// fonts remain unchanged if either font fails to load.
+func Reload() error {
+	mtg, err := loadFont(assets.PathMagicTTF)
+	if err != nil {
+		return err
+	}
+	sym, err := loadFont(assets.PathMagicSymTTF)
+	if err != nil {
+		return err
+	}
+	MtgFont = mtg
+	MtgSymFont = sym
+	return nil
 }
 
 func DrawText(screen *ebiten.Image, txt string, fontFace *text.GoTextFace, options *ebiten.DrawImageOptions) {

@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"io/fs"
 	"log"
 	"math/rand"
 
@@ -35,13 +36,21 @@ type cardTiersRaw struct {
 var cardNameToTier = loadCardNameToTier()
 
 func loadCardNameToTier() map[string]CardTier {
-	data, err := assets.ReadFile(assets.PathCardTiersTOML)
+	out, err := loadCardNameToTierFromFS(assets.FS())
 	if err != nil {
-		panic(fmt.Errorf("error reading card_tiers.toml: %w", err))
+		panic(err)
+	}
+	return out
+}
+
+func loadCardNameToTierFromFS(fsys fs.FS) (map[string]CardTier, error) {
+	data, err := fs.ReadFile(fsys, assets.PathCardTiersTOML)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", assets.PathCardTiersTOML, err)
 	}
 	var raw cardTiersRaw
 	if _, err := toml.Decode(string(data), &raw); err != nil {
-		panic(fmt.Errorf("error decoding card_tiers.toml: %w", err))
+		return nil, fmt.Errorf("decode %s: %w", assets.PathCardTiersTOML, err)
 	}
 
 	tiers := map[CardTier][]string{
@@ -59,7 +68,7 @@ func loadCardNameToTier() map[string]CardTier {
 			out[name] = tier
 		}
 	}
-	return out
+	return out, nil
 }
 
 // CardTierForName returns the power tier for a card name and whether it was found.
@@ -92,13 +101,21 @@ func BasePriceForTier(tier CardTier) int {
 var CardsByTier = loadCardTiers()
 
 func loadCardTiers() map[CardTier][]*Card {
-	data, err := assets.ReadFile(assets.PathCardTiersTOML)
+	out, err := loadCardTiersFromFS(assets.FS(), CARDS)
 	if err != nil {
-		panic(fmt.Errorf("error reading card_tiers.toml: %w", err))
+		panic(err)
+	}
+	return out
+}
+
+func loadCardTiersFromFS(fsys fs.FS, cards []*Card) (map[CardTier][]*Card, error) {
+	data, err := fs.ReadFile(fsys, assets.PathCardTiersTOML)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", assets.PathCardTiersTOML, err)
 	}
 	var raw cardTiersRaw
 	if _, err := toml.Decode(string(data), &raw); err != nil {
-		panic(fmt.Errorf("error decoding card_tiers.toml: %w", err))
+		return nil, fmt.Errorf("decode %s: %w", assets.PathCardTiersTOML, err)
 	}
 
 	tiers := map[CardTier][]string{
@@ -114,11 +131,7 @@ func loadCardTiers() map[CardTier][]*Card {
 	tieredNames := make(map[string]bool)
 	for tier, names := range tiers {
 		for _, name := range names {
-			// card_tiers.toml holds the full Old School 93/94 list, including
-			// cards from sets the game hasn't imported yet. Silently skip
-			// unresolved names so new sets can be added without touching the
-			// tier file.
-			card := FindCardByName(name)
+			card := findCardByNameIn(cards, name)
 			if card == nil {
 				continue
 			}
@@ -127,12 +140,8 @@ func loadCardTiers() map[CardTier][]*Card {
 		}
 	}
 
-	// Surface cards that the game loads but the tier file doesn't rank.
-	// These cards won't show up in tier-filtered pools (e.g. starting decks),
-	// so someone needs to slot them into the appropriate tier. Dedupe by
-	// card name since CARDS holds multiple printings per card.
 	seen := make(map[string]bool)
-	for _, card := range CARDS {
+	for _, card := range cards {
 		if card.CardType == CardTypeLand {
 			continue
 		}
@@ -142,7 +151,7 @@ func loadCardTiers() map[CardTier][]*Card {
 		seen[card.CardName] = true
 		log.Printf("card_tiers: %q is in the card database but not in any tier", card.CardName)
 	}
-	return out
+	return out, nil
 }
 
 // CardsInTiers returns every card in the listed tiers.
@@ -172,7 +181,7 @@ func RandomPowerfulCardsForColor(color ColorMask, count int) []*Card {
 // reward: high-tier ones, but never Tier S, which the dungeons keep for
 // themselves.
 func RandomQuestCardsForColor(color ColorMask, count int) []*Card {
-	return randomCardsForColorInTiersWithRestrictedChance(color, count, 1.0, TierA)
+	return randomCardsForColorInTiersFiltered(color, count, 1.0, (*Card).CanAppearInChoiceReward, TierA)
 }
 
 // RandomHighCardsForColor picks up to count unique high-tier cards whose color
@@ -207,12 +216,16 @@ func randomCardsForColorInTiers(color ColorMask, count int, tiers ...CardTier) [
 }
 
 func randomCardsForColorInTiersWithRestrictedChance(color ColorMask, count int, restrictedChance float64, tiers ...CardTier) []*Card {
+	return randomCardsForColorInTiersFiltered(color, count, restrictedChance, (*Card).CanAppearInRandomReward, tiers...)
+}
+
+func randomCardsForColorInTiersFiltered(color ColorMask, count int, restrictedChance float64, allow func(*Card) bool, tiers ...CardTier) []*Card {
 	pool := CardsInTiers(tiers...)
 	seen := make(map[string]bool)
 	var unrestricted, restricted []*Card
 
 	for _, c := range pool {
-		if c.CardType == CardTypeLand || seen[c.CardName] {
+		if c.CardType == CardTypeLand || seen[c.CardName] || !allow(c) {
 			continue
 		}
 		if !cardMatchesColorOrColorless(c, color) {

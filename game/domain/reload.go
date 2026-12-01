@@ -1,0 +1,143 @@
+package domain
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"sort"
+	"strings"
+
+	"github.com/benprew/s30/assets"
+)
+
+// ReloadOptions configures transactional domain reloading from the active asset
+// filesystem.
+type ReloadOptions struct {
+	Cards        CardFilterOptions
+	ValidateCard func(name string) error
+}
+
+// Reload loads and validates all domain data from the active asset filesystem.
+// Existing globals remain unchanged if any step fails.
+func Reload(opts ReloadOptions) error {
+	fsys := assets.FS()
+
+	nameToTier, err := loadCardNameToTierFromFS(fsys)
+	if err != nil {
+		return fmt.Errorf("reload card tiers: %w", err)
+	}
+
+	cards, err := loadCardsFromFS(fsys, nameToTier)
+	if err != nil {
+		return fmt.Errorf("reload cards: %w", err)
+	}
+	cards = applyCardFilters(cards, opts.Cards)
+	sort.Slice(cards, func(i, j int) bool {
+		return cards[i].CardName < cards[j].CardName
+	})
+
+	cardsByTier, err := loadCardTiersFromFS(fsys, cards)
+	if err != nil {
+		return fmt.Errorf("reload card tier pools: %w", err)
+	}
+
+	tokens, err := loadTokenCardsFromFS(fsys, nameToTier)
+	if err != nil {
+		return fmt.Errorf("reload tokens: %w", err)
+	}
+
+	rogues, err := loadRoguesFromFS(fsys, cards)
+	if err != nil {
+		return fmt.Errorf("reload rogues: %w", err)
+	}
+
+	quests, err := loadQuestDefsFromFS(fsys)
+	if err != nil {
+		return fmt.Errorf("reload quests: %w", err)
+	}
+
+	worldCfg, err := loadWorldConfig(fsys)
+	if err != nil {
+		return fmt.Errorf("reload world config: %w", err)
+	}
+	if err := validateWorldRogues(worldCfg, rogues); err != nil {
+		return err
+	}
+
+	if opts.ValidateCard != nil {
+		if err := validateActiveCards(cards, rogues, opts.ValidateCard); err != nil {
+			return err
+		}
+	}
+
+	cardNameToTier = nameToTier
+	CARDS = cards
+	CardsByTier = cardsByTier
+	TOKENS = tokens
+	Rogues = rogues
+	QuestDefs = quests
+	WorldCfg = worldCfg
+	return nil
+}
+
+func loadCardsFromFS(fsys fs.FS, nameToTier map[string]CardTier) ([]*Card, error) {
+	if data, err := fs.ReadFile(fsys, assets.PathCardsPlainJSON); err == nil {
+		return decodeCardDatabase(bytes.NewReader(data), false, nameToTier)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("read %s: %w", assets.PathCardsPlainJSON, err)
+	}
+
+	data, err := fs.ReadFile(fsys, assets.PathCardsJSON)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", assets.PathCardsJSON, err)
+	}
+	return decodeCardDatabase(bytes.NewReader(data), true, nameToTier)
+}
+
+func findCardByNameIn(cards []*Card, name string) *Card {
+	idx := sort.Search(len(cards), func(i int) bool {
+		return cards[i].CardName >= name
+	})
+	if idx < len(cards) && cards[idx].CardName == name {
+		return cards[idx]
+	}
+	return nil
+}
+
+func validateActiveCards(cards []*Card, rogues map[string]*Character, validate func(string) error) error {
+	checked := make(map[string]bool, len(cards))
+	var invalid []string
+
+	check := func(name string) {
+		if checked[name] {
+			return
+		}
+		checked[name] = true
+		if err := validate(name); err != nil {
+			invalid = append(invalid, fmt.Sprintf("%s (%v)", name, err))
+		}
+	}
+
+	for _, c := range cards {
+		if c.Availability != AvailabilityDisabled {
+			check(c.CardName)
+		}
+	}
+	for _, r := range rogues {
+		for printing := range r.CardCollection {
+			if c := printing.Card(); c != nil {
+				check(c.CardName)
+			}
+		}
+	}
+
+	if len(invalid) > 0 {
+		sort.Strings(invalid)
+		if len(invalid) > 10 {
+			invalid = append(invalid[:10], fmt.Sprintf("... and %d more", len(invalid)-10))
+		}
+		return fmt.Errorf("unimplemented cards: %s", strings.Join(invalid, ", "))
+	}
+	return nil
+}

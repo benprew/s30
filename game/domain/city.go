@@ -148,13 +148,18 @@ func (stock *ShopStock) UnmarshalJSON(data []byte) error {
 }
 
 func MkCards() ShopStock {
-	cards := make(ShopStock, 0, 5)
-	for i := 0; i < 5; i++ {
-		card := CARDS[rand.Intn(len(CARDS))]
-		if card.VintageRestricted {
-			i--
-			continue
+	eligible := make([]*Card, 0, len(CARDS))
+	for _, card := range CARDS {
+		if card.CanAppearInShop() {
+			eligible = append(eligible, card)
 		}
+	}
+	if len(eligible) == 0 {
+		return nil
+	}
+	cards := make(ShopStock, 0, 5)
+	for range 5 {
+		card := eligible[rand.Intn(len(eligible))]
 		cards = append(cards, card.RandomPrinting())
 	}
 	return cards

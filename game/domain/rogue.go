@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"io/fs"
 	"path"
 	"sort"
 	"strconv"
@@ -140,12 +141,20 @@ func analyzeColors(collection CardCollection) (string, []string) {
 }
 
 func loadRogues() map[string]*Character {
+	rogues, err := loadRoguesFromFS(assets.FS(), CARDS)
+	if err != nil {
+		panic(err)
+	}
+	return rogues
+}
+
+func loadRoguesFromFS(fsys fs.FS, cards []*Card) (map[string]*Character, error) {
 	rogues := make(map[string]*Character)
 	configDir := assets.DirRogueConfigs
 
-	files, err := assets.ReadDir(configDir)
+	files, err := fs.ReadDir(fsys, configDir)
 	if err != nil {
-		panic(err)
+		return nil, fmt.Errorf("read %s: %w", configDir, err)
 	}
 
 	for _, f := range files {
@@ -153,60 +162,56 @@ func loadRogues() map[string]*Character {
 			continue
 		}
 
-		data, err := assets.ReadFile(path.Join(configDir, f.Name()))
+		data, err := fs.ReadFile(fsys, path.Join(configDir, f.Name()))
 		if err != nil {
-			panic(fmt.Errorf("error reading embedded %s: %w", f.Name(), err))
+			return nil, fmt.Errorf("read %s: %w", f.Name(), err)
 		}
 		var r Character
 		if _, err := toml.Decode(string(data), &r); err != nil {
-			panic(fmt.Errorf("error decoding embedded %s: %w", f.Name(), err))
+			return nil, fmt.Errorf("decode %s: %w", f.Name(), err)
 		}
 
 		r.CardCollection = NewCardCollection()
 
-		// Add deck cards to collection and to deck 0
 		for _, entry := range r.DeckRaw {
 			if len(entry) != 2 {
-				panic(fmt.Errorf("invalid deck entry format: %v", entry))
+				return nil, fmt.Errorf("rogue %q (%s): invalid deck entry format: %v", r.Name, f.Name(), entry)
 			}
 			count, err := strconv.Atoi(entry[0])
 			if err != nil {
-				panic(fmt.Errorf("invalid deck entry count: %v", entry[0]))
+				return nil, fmt.Errorf("rogue %q (%s): invalid deck entry count %q", r.Name, f.Name(), entry[0])
 			}
 			name := entry[1]
-			card := FindCardByName(name)
+			card := findCardByNameIn(cards, name)
 			if card == nil {
-				panic(fmt.Sprintf("Unable to find card: %s\n", name))
+				return nil, fmt.Errorf("rogue %q (%s): card %q not found in card database", r.Name, f.Name(), name)
 			}
 			r.CardCollection.AddCard(card, count, 0)
 		}
 
-		// Add sideboard cards to collection only (not to any deck)
 		for _, entry := range r.SideboardRaw {
 			if len(entry) != 2 {
-				panic(fmt.Errorf("invalid sideboard entry format: %v", entry))
+				return nil, fmt.Errorf("rogue %q (%s): invalid sideboard entry format: %v", r.Name, f.Name(), entry)
 			}
 			count, err := strconv.Atoi(entry[0])
 			if err != nil {
-				panic(fmt.Errorf("invalid sideboard entry count: %v", entry[0]))
+				return nil, fmt.Errorf("rogue %q (%s): invalid sideboard entry count %q", r.Name, f.Name(), entry[0])
 			}
 			name := entry[1]
-			card := FindCardByName(name)
+			card := findCardByNameIn(cards, name)
 			if card == nil {
-				panic(fmt.Sprintf("Unable to find card: %s\n", name))
+				return nil, fmt.Errorf("rogue %q (%s): sideboard card %q not found in card database", r.Name, f.Name(), name)
 			}
 			r.CardCollection.AddCard(card, count, -1)
 		}
 
-		// Analyze collection colors and set color fields
 		primaryColor, colorIdentity := analyzeColors(r.CardCollection)
 		r.PrimaryColor = primaryColor
 		r.ColorIdentity = colorIdentity
-
 		r.Life = r.calculateLifeFromLevel()
 
 		rogues[r.Name] = &r
 	}
 
-	return rogues
+	return rogues, nil
 }

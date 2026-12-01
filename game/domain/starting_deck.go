@@ -444,7 +444,7 @@ func (dg *DeckGenerator) colorsFriendlyEnough(card *Card, color ColorMask, lenie
 }
 
 func (dg *DeckGenerator) shouldSkipCard(card *Card) bool {
-	if card.VintageRestricted {
+	if !card.CanAppearInStartingDeck() {
 		return true
 	}
 

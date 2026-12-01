@@ -6,66 +6,32 @@ import (
 	"strings"
 
 	"github.com/benprew/s30/assets"
+	"github.com/benprew/s30/game/domain"
 	"github.com/benprew/s30/game/ui/imageutil"
 	"github.com/hajimehoshi/ebiten/v2"
 )
-
-var cityPrefixes = []string{"Sharmal",
-	"Ardestan",
-	"Azar",
-	"Bakur",
-	"Freyalise",
-	"Jalira",
-	"Kurkesh",
-	"Talrand",
-	"Yisan",
-}
-
-var cityPostfixes = []string{
-	"Bastion",
-	"Citadel",
-	"Crag",
-	"Crypt",
-	"Den",
-	"Fane",
-	"Fortress",
-	"Glade",
-	"Grove",
-	"Hallow",
-	"Haven",
-	"Hold",
-	"Keep",
-	"March",
-	"Mere",
-	"Oasis",
-	"Pillar",
-	"Refuge",
-	"Sanctum",
-	"Shrine",
-	"Spire",
-	"Steading",
-	"Temple",
-	"Thorne",
-	"Tower",
-	"Vance",
-	"Ward",
-	"Wold",
-}
 
 var (
 	loadedCityImage    *ebiten.Image
 	loadedVillageImage *ebiten.Image
 )
 
+// ClearImageCaches clears cached city and village background images so reloaded
+// assets take effect.
+func ClearImageCaches() {
+	loadedCityImage = nil
+	loadedVillageImage = nil
+}
+
 func genCityNameWithRNG(rng *rand.Rand) string {
-	// Pick a random prefix and make it possessive
-	prefix := cityPrefixes[rng.Intn(len(cityPrefixes))]
+	prefixes := domain.WorldCfg.Cities.Prefixes
+	postfixes := domain.WorldCfg.Cities.Postfixes
+	prefix := prefixes[rng.Intn(len(prefixes))]
 	if !strings.HasSuffix(prefix, "s") {
 		prefix += "'s"
 	}
 
-	// Pick a random postfix
-	postfix := cityPostfixes[rng.Intn(len(cityPostfixes))]
+	postfix := postfixes[rng.Intn(len(postfixes))]
 
 	return prefix + " " + postfix
 }

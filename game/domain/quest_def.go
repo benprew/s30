@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"io/fs"
 	"path"
 	"sort"
 	"strings"
@@ -57,38 +58,46 @@ func QuestDefList() []*Quest {
 }
 
 func loadQuestDefs() map[string]*Quest {
+	defs, err := loadQuestDefsFromFS(assets.FS())
+	if err != nil {
+		panic(err)
+	}
+	return defs
+}
+
+func loadQuestDefsFromFS(fsys fs.FS) (map[string]*Quest, error) {
 	defs := make(map[string]*Quest)
 	configDir := assets.DirQuestConfigs
 
-	files, err := assets.ReadDir(configDir)
+	files, err := fs.ReadDir(fsys, configDir)
 	if err != nil {
-		panic(fmt.Errorf("error reading quest configs: %w", err))
+		return nil, fmt.Errorf("read %s: %w", configDir, err)
 	}
 
 	for _, f := range files {
 		if !strings.HasSuffix(f.Name(), ".toml") {
 			continue
 		}
-		data, err := assets.ReadFile(path.Join(configDir, f.Name()))
+		data, err := fs.ReadFile(fsys, path.Join(configDir, f.Name()))
 		if err != nil {
-			panic(fmt.Errorf("error reading embedded %s: %w", f.Name(), err))
+			return nil, fmt.Errorf("read %s: %w", f.Name(), err)
 		}
 		var file questDefFile
 		if _, err := toml.Decode(string(data), &file); err != nil {
-			panic(fmt.Errorf("error decoding embedded %s: %w", f.Name(), err))
+			return nil, fmt.Errorf("decode %s: %w", f.Name(), err)
 		}
 		for i := range file.Quests {
 			def, err := parseQuestDef(&file.Quests[i])
 			if err != nil {
-				panic(fmt.Errorf("invalid quest in %s: %w", f.Name(), err))
+				return nil, fmt.Errorf("invalid quest in %s: %w", f.Name(), err)
 			}
 			if _, dup := defs[def.ID]; dup {
-				panic(fmt.Errorf("duplicate quest id %q in %s", def.ID, f.Name()))
+				return nil, fmt.Errorf("duplicate quest id %q in %s", def.ID, f.Name())
 			}
 			defs[def.ID] = def
 		}
 	}
-	return defs
+	return defs, nil
 }
 
 func parseQuestDef(raw *questDefRaw) (*Quest, error) {

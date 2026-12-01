@@ -48,7 +48,10 @@ const (
 	stepFirstStrikeDamage = "First Strike Damage"
 )
 
-const FinalBossName = "Arzakon"
+// FinalBossName returns the configured name of the final boss rogue.
+func FinalBossName() string {
+	return domain.WorldCfg.FinalBoss
+}
 
 // Minimum time each game message stays on screen before the next one is shown,
 // so phases don't flash past faster than the player can follow. Enemy actions
@@ -295,13 +298,14 @@ func NewDungeonDuelScreen(player *domain.Player, enemy *domain.Enemy, level *wor
 	return s
 }
 
-// NewFinalBossDuelScreen starts the immediate, no-ante duel with Arzakon.
+// NewFinalBossDuelScreen starts the immediate, no-ante duel with the final boss.
 func NewFinalBossDuelScreen(player *domain.Player, level *world.Level) *DuelScreen {
-	arzakon := domain.Rogues[FinalBossName]
-	if arzakon == nil {
-		panic("Arzakon rogue is not configured")
+	bossName := FinalBossName()
+	boss := domain.Rogues[bossName]
+	if boss == nil {
+		panic(fmt.Sprintf("final boss rogue %q is not configured", bossName))
 	}
-	enemy := domain.NewEnemyFromCharacter(arzakon)
+	enemy := domain.NewEnemyFromCharacter(boss)
 	s := NewDuelScreen(player, &enemy, level, -1, nil, nil)
 	s.finalBoss = true
 	return s

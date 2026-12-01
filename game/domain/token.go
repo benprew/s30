@@ -2,6 +2,8 @@ package domain
 
 import (
 	"encoding/json"
+	"fmt"
+	"io/fs"
 	"log"
 
 	"github.com/benprew/s30/assets"
@@ -15,22 +17,29 @@ import (
 var TOKENS = loadTokenCards()
 
 func loadTokenCards() []*Card {
-	data, err := assets.ReadFile(assets.PathTokenCardsJSON)
+	tokens, err := loadTokenCardsFromFS(assets.FS(), cardNameToTier)
 	if err != nil {
-		log.Printf("Error reading token card data: %v", err)
+		log.Printf("Error loading token card data: %v", err)
 		return nil
+	}
+	return tokens
+}
+
+func loadTokenCardsFromFS(fsys fs.FS, tiers map[string]CardTier) ([]*Card, error) {
+	data, err := fs.ReadFile(fsys, assets.PathTokenCardsJSON)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", assets.PathTokenCardsJSON, err)
 	}
 	var tokenJSON []*CardJSON
 	if err := json.Unmarshal(data, &tokenJSON); err != nil {
-		log.Printf("Error unmarshalling token card data: %v", err)
-		return nil
+		return nil, fmt.Errorf("decode %s: %w", assets.PathTokenCardsJSON, err)
 	}
 
 	tokens := make([]*Card, 0, len(tokenJSON))
 	for _, cardJSON := range tokenJSON {
-		tokens = append(tokens, cardJSON.ToCard())
+		tokens = append(tokens, cardJSON.toCardWithTiers(tiers))
 	}
-	return tokens
+	return tokens, nil
 }
 
 // FindTokenByName returns the token printing with the given name, or nil when

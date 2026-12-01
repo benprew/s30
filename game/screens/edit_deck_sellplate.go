@@ -36,19 +36,23 @@ func goldPlateRect(bounds image.Rectangle) image.Rectangle {
 }
 
 var (
-	goldPlateOnce sync.Once
-	goldPlateImg  *ebiten.Image
+	goldPlateMu     sync.Mutex
+	goldPlateLoaded bool
+	goldPlateImg    *ebiten.Image
 )
 
 // goldPlateImage loads the plate once. It is decoded on first use rather than
 // every frame, and a failure returns nil so the caller falls back to a plain
 // fill instead of drawing nothing.
 func goldPlateImage() *ebiten.Image {
-	goldPlateOnce.Do(func() {
+	goldPlateMu.Lock()
+	defer goldPlateMu.Unlock()
+	if !goldPlateLoaded {
+		goldPlateLoaded = true
 		if img, err := imageutil.LoadAssetImage(assets.PathEditDeckGoldPlate); err == nil {
 			goldPlateImg = img
 		}
-	})
+	}
 	return goldPlateImg
 }
 

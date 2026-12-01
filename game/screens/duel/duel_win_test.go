@@ -156,9 +156,9 @@ func TestFinalBossOutcomeUsesGameResultScreens(t *testing.T) {
 }
 
 func TestArzakonIsLevelTwelveWithThreeHundredLife(t *testing.T) {
-	arzakon := domain.Rogues[FinalBossName]
+	arzakon := domain.Rogues[FinalBossName()]
 	if arzakon == nil {
-		t.Fatalf("rogue %q is not configured", FinalBossName)
+		t.Fatalf("rogue %q is not configured", FinalBossName())
 		return
 	}
 	if arzakon.Level != 12 || arzakon.Life != 300 {
@@ -216,7 +216,7 @@ func TestFifthWizardRewardContinuesToArzakon(t *testing.T) {
 		t.Fatalf("reward continues to %v, want DuelScr", reward.ReturnScr)
 	}
 	finalDuel, ok := reward.ReturnScreen.(*DuelScreen)
-	if !ok || !finalDuel.finalBoss || finalDuel.enemy.Name() != FinalBossName {
+	if !ok || !finalDuel.finalBoss || finalDuel.enemy.Name() != FinalBossName() {
 		t.Fatalf("reward continuation = %#v, want Arzakon duel", reward.ReturnScreen)
 	}
 }

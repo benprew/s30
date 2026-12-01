@@ -117,6 +117,7 @@ type Card struct {
 	Artworks          []Artwork
 	Price             int
 	VintageRestricted bool
+	Availability      CardAvailability
 	ParsedAbilities   []ParsedAbility
 }
 

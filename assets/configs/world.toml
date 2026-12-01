@@ -1,0 +1,81 @@
+world_name = "Shandalar"
+final_boss = "Arzakon"
+
+[castles.white]
+name = "Citadel of Order"
+rogue = "Sainted One"
+
+[castles.blue]
+name = "Tower of Knowledge"
+rogue = "Astral Visionary"
+
+[castles.black]
+name = "Bastion of Power"
+rogue = "Azaar - Lichlord"
+
+[castles.red]
+name = "Keep of Passion"
+rogue = "Kzzy'n - The Dragon Lord"
+
+[castles.green]
+name = "Hold of Life"
+rogue = "Great Druid"
+
+[cities]
+prefixes = [
+  "Sharmal",
+  "Ardestan",
+  "Azar",
+  "Bakur",
+  "Freyalise",
+  "Jalira",
+  "Kurkesh",
+  "Talrand",
+  "Yisan",
+]
+postfixes = [
+  "Bastion",
+  "Citadel",
+  "Crag",
+  "Crypt",
+  "Den",
+  "Fane",
+  "Fortress",
+  "Glade",
+  "Grove",
+  "Hallow",
+  "Haven",
+  "Hold",
+  "Keep",
+  "March",
+  "Mere",
+  "Oasis",
+  "Pillar",
+  "Refuge",
+  "Sanctum",
+  "Shrine",
+  "Spire",
+  "Steading",
+  "Temple",
+  "Thorne",
+  "Tower",
+  "Vance",
+  "Ward",
+  "Wold",
+]
+
+[dungeons]
+names = [
+  "Whispering Crypt",
+  "Blackthorn Hold",
+  "Sunken Vault",
+  "Ember Spire",
+  "Frostbite Warren",
+  "Hollow Reliquary",
+  "Gloom Bastion",
+  "Verdant Sanctum",
+]
+
+[rules]
+player_life_bonus = 0
+ai_life_bonus = 0

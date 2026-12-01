@@ -46,9 +46,10 @@ func TestPlaceCastlesAttachesCastleToTile(t *testing.T) {
 		if tile.Castle != c {
 			t.Errorf("tile.Castle at %v does not point back to castle", c.MapTile)
 		}
-		if c.RogueName != castleRogues[c.Color] {
+		wantCfg, _ := domain.WorldCfg.Castle(c.Color)
+		if c.RogueName != wantCfg.Rogue {
 			t.Errorf("color %s: rogue name %q, want %q",
-				domain.ColorMaskToString(c.Color), c.RogueName, castleRogues[c.Color])
+				domain.ColorMaskToString(c.Color), c.RogueName, wantCfg.Rogue)
 		}
 	}
 }
@@ -137,14 +138,14 @@ func TestPlaceCastlesPrefersMatchingTerrainWithoutRepainting(t *testing.T) {
 
 func TestCastleRoguesCoversAllColors(t *testing.T) {
 	for _, color := range domain.GetAllAmuletColors() {
-		name, ok := castleRogues[color]
-		if !ok || name == "" {
+		cfg, ok := domain.WorldCfg.Castle(color)
+		if !ok || cfg.Rogue == "" {
 			t.Errorf("missing rogue mapping for %s", domain.ColorMaskToString(color))
 			continue
 		}
-		if _, exists := domain.Rogues[name]; !exists {
+		if _, exists := domain.Rogues[cfg.Rogue]; !exists {
 			t.Errorf("rogue %q for %s not found in domain.Rogues",
-				name, domain.ColorMaskToString(color))
+				cfg.Rogue, domain.ColorMaskToString(color))
 		}
 	}
 }
@@ -259,8 +260,9 @@ func TestAllCastlesDefeated(t *testing.T) {
 }
 
 func TestNewCastleDungeonCreatesFreshStandardAttemptWithoutWorldEnemy(t *testing.T) {
-	for color, rogueName := range castleRogues {
-		castle := &domain.Castle{Name: "Test Castle", Color: color, RogueName: rogueName, MapTile: image.Pt(1, 1)}
+	for _, color := range domain.GetAllAmuletColors() {
+		cfg, _ := domain.WorldCfg.Castle(color)
+		castle := &domain.Castle{Name: "Test Castle", Color: color, RogueName: cfg.Rogue, MapTile: image.Pt(1, 1)}
 		level := &Level{}
 		first, err := level.NewCastleDungeon(castle)
 		if err != nil {

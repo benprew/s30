@@ -10,23 +10,13 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
-// castleRogues maps each MTG color to the level-11 wizard rogue who lives in
-// that color's castle. The names must match keys in domain.Rogues.
-var castleRogues = map[domain.ColorMask]string{
-	domain.ColorWhite: "Sainted One",
-	domain.ColorBlue:  "Astral Visionary",
-	domain.ColorBlack: "Azaar - Lichlord",
-	domain.ColorRed:   "Kzzy'n - The Dragon Lord",
-	domain.ColorGreen: "Great Druid",
-}
-
 // CastleWizard returns the configured wizard for a colored castle.
 func CastleWizard(color domain.ColorMask) (*domain.Character, bool) {
-	name, ok := castleRogues[color]
+	cfg, ok := domain.WorldCfg.Castle(color)
 	if !ok {
 		return nil, false
 	}
-	wizard, ok := domain.Rogues[name]
+	wizard, ok := domain.Rogues[cfg.Rogue]
 	return wizard, ok
 }
 
@@ -97,16 +87,6 @@ const (
 	castlePlayerSafeRange = 10
 )
 
-// castleNames pairs nicely with the wizard's color so each castle has a
-// readable label. Order must match domain.GetAllAmuletColors() (W,U,B,R,G).
-var castleNames = []string{
-	"Citadel of Order",
-	"Tower of Knowledge",
-	"Bastion of Power",
-	"Keep of Passion",
-	"Hold of Life",
-}
-
 // placeCastles picks one biome-compatible tile for each MTG color. If the map
 // does not contain the preferred terrain, it uses another land tile.
 func (l *Level) placeCastles(seed int64, castles1, castles2 [][]*ebiten.Image,
@@ -125,7 +105,7 @@ func (l *Level) placeCastles(seed int64, castles1, castles2 [][]*ebiten.Image,
 	colors := domain.GetAllAmuletColors()
 	placed := []image.Point{}
 
-	for idx, color := range colors {
+	for _, color := range colors {
 		terrain := castleZoneTerrain[color]
 		preferred := castleCandidatesForTerrain(l, candidates, terrain)
 		loc, ok := pickCastleLocation(preferred, placed, []int{castleMinDist, 9, 6})
@@ -137,10 +117,11 @@ func (l *Level) placeCastles(seed int64, castles1, castles2 [][]*ebiten.Image,
 			continue
 		}
 
+		castleCfg, _ := domain.WorldCfg.Castle(color)
 		castle := &domain.Castle{
-			Name:      castleNames[idx%len(castleNames)],
+			Name:      castleCfg.Name,
 			Color:     color,
-			RogueName: castleRogues[color],
+			RogueName: castleCfg.Rogue,
 			MapTile:   loc,
 		}
 		tile := l.Tile(loc)
