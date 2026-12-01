@@ -48,6 +48,7 @@ func main() {
 	debug := flag.Bool("debug", false, "use the debug burn deck and start enemies at 1 life")
 	showOpponentHand := flag.Bool("show-opponent-hand", false, "reveal the opponent's hand")
 	headless := flag.Bool("headless", false, "run without opening a visible window")
+	modFlag := flag.String("mod", "", "activate a mod by ID, .zip file, or directory path")
 	flag.Parse()
 
 	if *verbose != "" {
@@ -91,6 +92,7 @@ func main() {
 	g, err := game.NewGameWithOptions(game.Options{
 		Debug:            *debug,
 		ShowOpponentHand: *showOpponentHand,
+		Mod:              *modFlag,
 	})
 	if err != nil {
 		log.Fatal(err)

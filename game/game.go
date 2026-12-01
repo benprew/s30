@@ -12,6 +12,7 @@ import (
 	"github.com/benprew/s30/game/bugreport"
 	"github.com/benprew/s30/game/domain"
 	"github.com/benprew/s30/game/minimap"
+	"github.com/benprew/s30/game/mods"
 	"github.com/benprew/s30/game/save"
 	"github.com/benprew/s30/game/screens"
 	"github.com/benprew/s30/game/ui"
@@ -47,6 +48,12 @@ type lifecycleScreen interface {
 type Options struct {
 	Debug            bool
 	ShowOpponentHand bool
+	Mod              string
+}
+
+func clearGameCaches() {
+	world.ClearImageCaches()
+	screens.ClearImageCaches()
 }
 
 func (g *Game) CurrentScreen() screenui.Screen {
@@ -115,19 +122,33 @@ func NewGame() (*Game, error) {
 // NewGameWithOptions creates a game with the requested runtime options.
 func NewGameWithOptions(options Options) (*Game, error) {
 	applyRuntimeOptions(options)
-	loadedCardImages, err := domain.LoadEmbeddedCardImages()
-	if err != nil {
-		return nil, fmt.Errorf("failed to load embedded card images: %w", err)
-	}
-	if loadedCardImages > 0 {
-		fmt.Printf("Loaded %d embedded card images\n", loadedCardImages)
-	}
 
 	scale := 1.0
 	screenW := int(1024 * scale)
 	screenH := int(768 * scale)
 
 	am := gameaudio.NewAudioManager()
+
+	if options.Mod != "" {
+		mod, err := mods.Resolve(options.Mod)
+		if err != nil {
+			return nil, fmt.Errorf("failed to resolve mod %q: %w", options.Mod, err)
+		}
+		if err := mods.Activate(mod, mods.ActivateOptions{
+			Audio:       am,
+			ClearCaches: clearGameCaches,
+		}); err != nil {
+			return nil, fmt.Errorf("failed to activate mod %q: %w", options.Mod, err)
+		}
+	} else {
+		loadedCardImages, err := domain.LoadEmbeddedCardImages()
+		if err != nil {
+			return nil, fmt.Errorf("failed to load embedded card images: %w", err)
+		}
+		if loadedCardImages > 0 {
+			fmt.Printf("Loaded %d embedded card images\n", loadedCardImages)
+		}
+	}
 
 	g := &Game{
 		ScreenW:       screenW,

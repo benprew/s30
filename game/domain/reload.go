@@ -14,8 +14,9 @@ import (
 // ReloadOptions configures transactional domain reloading from the active asset
 // filesystem.
 type ReloadOptions struct {
-	Cards        CardFilterOptions
-	ValidateCard func(name string) error
+	Cards             CardFilterOptions
+	ValidateCard      func(name string) error
+	ValidateRogueCard func(name string) error
 }
 
 // Reload loads and validates all domain data from the active asset filesystem.
@@ -65,8 +66,8 @@ func Reload(opts ReloadOptions) error {
 		return err
 	}
 
-	if opts.ValidateCard != nil {
-		if err := validateActiveCards(cards, rogues, opts.ValidateCard); err != nil {
+	if opts.ValidateCard != nil || opts.ValidateRogueCard != nil {
+		if err := validateActiveCards(cards, rogues, opts.ValidateCard, opts.ValidateRogueCard); err != nil {
 			return err
 		}
 	}
@@ -105,29 +106,37 @@ func findCardByNameIn(cards []*Card, name string) *Card {
 	return nil
 }
 
-func validateActiveCards(cards []*Card, rogues map[string]*Character, validate func(string) error) error {
+func validateActiveCards(cards []*Card, rogues map[string]*Character, validateCard, validateRogueCard func(string) error) error {
 	checked := make(map[string]bool, len(cards))
 	var invalid []string
 
-	check := func(name string) {
-		if checked[name] {
+	check := func(name string, fn func(string) error) {
+		if fn == nil || checked[name] {
 			return
 		}
 		checked[name] = true
-		if err := validate(name); err != nil {
+		if err := fn(name); err != nil {
 			invalid = append(invalid, fmt.Sprintf("%s (%v)", name, err))
 		}
 	}
 
-	for _, c := range cards {
-		if c.Availability != AvailabilityDisabled {
-			check(c.CardName)
+	if validateCard != nil {
+		for _, c := range cards {
+			if c.Availability != AvailabilityDisabled {
+				check(c.CardName, validateCard)
+			}
 		}
 	}
-	for _, r := range rogues {
-		for printing := range r.CardCollection {
-			if c := printing.Card(); c != nil {
-				check(c.CardName)
+	rogueValidator := validateRogueCard
+	if rogueValidator == nil {
+		rogueValidator = validateCard
+	}
+	if rogueValidator != nil {
+		for _, r := range rogues {
+			for printing := range r.CardCollection {
+				if c := printing.Card(); c != nil {
+					check(c.CardName, rogueValidator)
+				}
 			}
 		}
 	}
