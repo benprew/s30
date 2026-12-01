@@ -8,6 +8,7 @@ import (
 
 	"github.com/benprew/s30/assets"
 	"github.com/benprew/s30/game/domain"
+	"github.com/benprew/s30/game/mods"
 	"github.com/benprew/s30/game/save"
 	"github.com/benprew/s30/game/ui/elements"
 	"github.com/benprew/s30/game/ui/fonts"
@@ -24,6 +25,7 @@ type startMode int
 const (
 	startModeMenu startMode = iota
 	startModeLoad
+	startModeMods
 	startModeDifficulty
 	startModeColor
 )
@@ -52,14 +54,30 @@ type StartScreen struct {
 	menu3Bg            *ebiten.Image
 	newGameBtn         *elements.Button
 	loadGameBtn        *elements.Button
+	modsBtn            *elements.Button
 	backBtn            *elements.Button
 	saveButtons        []*elements.Button
 	difficultyButtons  []*elements.Button
 	colorButtons       []*elements.Button
 	difficultyLabels   []string
 	saves              []save.SaveInfo
+	installedMods      map[string]*mods.Mod
+	loadError          string
 	hasSaves           bool
 	savesChecked       bool
+	modsButtonChecked  bool
+	hasModsOption      bool
+	modsDirDisplay     string
+	modItems           []modListItem
+	modSelectedIdx     int
+	modScrollOffset    int
+	modPreviewImg      *ebiten.Image
+	modApplyBtn        *elements.Button
+	modRefreshBtn      *elements.Button
+	modBackBtn         *elements.Button
+	modError           string
+	activeModLabel     *elements.Text
+	OnApplyMod         func(mod *mods.Mod) error
 	SelectedSave       string
 	SelectedDifficulty domain.Difficulty
 	SelectedColor      domain.ColorMask
@@ -158,6 +176,18 @@ func NewStartScreen() *StartScreen {
 		Y:       btnY + newGameH + 20,
 	})
 
+	modsW, _ := elements.TextButtonSize("Mods", fontFace)
+	s.modsBtn = elements.NewButtonFromConfig(elements.ButtonConfig{
+		Normal:  btnSprites[0][0],
+		Hover:   btnSprites[0][1],
+		Pressed: btnSprites[0][2],
+		Text:    "Mods",
+		Font:    fontFace,
+		ID:      "mods",
+		X:       centerX - modsW/2,
+		Y:       btnY + 2*(newGameH+20),
+	})
+
 	backW, _ := elements.TextButtonSize("Back", fontFace)
 	s.backBtn = elements.NewButtonFromConfig(elements.ButtonConfig{
 		Normal:  btnSprites[0][0],
@@ -203,6 +233,12 @@ func NewStartScreen() *StartScreen {
 	})
 
 	s.versionLabel = elements.NewText(18, "Version "+version.Current, 20, 738)
+	if active := mods.Active(); active != nil {
+		labelText := fmt.Sprintf("Mod: %s (v%s)", active.Manifest.Name, active.Manifest.Version)
+		modLabelFont := &text.GoTextFace{Source: fonts.MtgFont, Size: 18}
+		lw, _ := text.Measure(labelText, modLabelFont, 0)
+		s.activeModLabel = elements.NewText(18, labelText, virtScreenW-int(lw)-20, 738)
+	}
 	s.updateNoticeLabel = elements.NewText(24, "", 0, 610)
 	s.updateNoticeLabel.BoundsW = virtScreenW
 	s.updateNoticeLabel.HAlign = elements.AlignCenter
@@ -315,6 +351,18 @@ func (s *StartScreen) Update(W, H int, scale float64) (screenui.ScreenName, scre
 			}
 		}
 
+		if s.showModsButton() {
+			s.modsBtn.Update(opts, scale, W, H)
+			if s.modsBtn.IsClicked() {
+				s.modsBtn.State = elements.StateNormal
+				s.enterModsMode()
+				return screenui.StartScr, nil, nil
+			}
+		}
+
+	case startModeMods:
+		s.updateModsMode(W, H, scale)
+
 	case startModeLoad:
 		for _, btn := range s.saveButtons {
 			btn.Update(opts, scale, W, H)
@@ -323,6 +371,12 @@ func (s *StartScreen) Update(W, H int, scale float64) (screenui.ScreenName, scre
 
 		for i, btn := range s.saveButtons {
 			if btn.IsClicked() {
+				if msg := missingModMessage(s.saves[i], s.installedMods); msg != "" {
+					s.loadError = msg
+					btn.State = elements.StateNormal
+					return screenui.StartScr, nil, nil
+				}
+				s.loadError = ""
 				s.SelectedSave = s.saves[i].Path
 				s.mode = startModeMenu
 				return screenui.WorldScr, nil, nil
@@ -331,6 +385,7 @@ func (s *StartScreen) Update(W, H int, scale float64) (screenui.ScreenName, scre
 
 		if s.backBtn.IsClicked() {
 			s.mode = startModeMenu
+			s.loadError = ""
 			s.backBtn.State = elements.StateNormal
 		}
 
@@ -364,13 +419,33 @@ func (s *StartScreen) refreshHasSaves() {
 	s.savesChecked = true
 	s.hasSaves = false
 	saveDir, err := save.SaveDir()
-	if err != nil {
+	if err == nil {
+		if saves, listErr := save.ListSaves(saveDir); listErr == nil {
+			s.hasSaves = len(saves) > 0
+		}
+	}
+	s.layoutMenuButtons()
+}
+
+func (s *StartScreen) layoutMenuButtons() {
+	if s.modsBtn == nil || s.newGameBtn == nil {
 		return
 	}
-	saves, err := save.ListSaves(saveDir)
-	if err == nil {
-		s.hasSaves = len(saves) > 0
+	step := s.newGameBtn.Bounds.Dy() + 20
+	targetY := s.newGameBtn.Bounds.Min.Y + step
+	if s.hasSaves {
+		targetY = s.newGameBtn.Bounds.Min.Y + 2*step
 	}
+	dy := targetY - s.modsBtn.Bounds.Min.Y
+	if dy != 0 {
+		s.modsBtn.Bounds = s.modsBtn.Bounds.Add(image.Pt(0, dy))
+	}
+}
+
+// SetLoadError displays a save-loading error in the Load Game view.
+func (s *StartScreen) SetLoadError(msg string) {
+	s.loadError = msg
+	s.mode = startModeLoad
 }
 
 func (s *StartScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
@@ -380,10 +455,19 @@ func (s *StartScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
 	case startModeMenu:
 		screen.DrawImage(s.background, &ebiten.DrawImageOptions{})
 		s.drawUpdate(screen, scale)
+		if s.activeModLabel != nil {
+			s.activeModLabel.Draw(screen, opts, scale)
+		}
 		s.newGameBtn.Draw(screen, opts, scale)
 		if s.hasSaves {
 			s.loadGameBtn.Draw(screen, opts, scale)
 		}
+		if s.showModsButton() {
+			s.modsBtn.Draw(screen, opts, scale)
+		}
+
+	case startModeMods:
+		s.drawModsMode(screen, W, H, scale)
 
 	case startModeLoad:
 		screen.DrawImage(s.background, &ebiten.DrawImageOptions{})
@@ -407,6 +491,15 @@ func (s *StartScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
 
 		for _, btn := range s.saveButtons {
 			btn.Draw(screen, opts, scale)
+		}
+
+		if s.loadError != "" {
+			errFont := &text.GoTextFace{Source: fonts.MtgFont, Size: 18}
+			errW, _ := text.Measure(s.loadError, errFont, 0)
+			errOpts := &text.DrawOptions{}
+			errOpts.GeoM.Translate(float64(W)/2-errW/2, 610)
+			errOpts.ColorScale.Scale(1, 0.4, 0.4, 1)
+			text.Draw(screen, s.loadError, errFont, errOpts)
 		}
 
 		s.backBtn.Draw(screen, opts, scale)
@@ -521,7 +614,9 @@ func (s *StartScreen) loadSaveList() {
 	}
 
 	s.saves = saves
+	s.installedMods = installedModMap()
 	s.saveButtons = nil
+	s.loadError = ""
 
 	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
@@ -537,7 +632,7 @@ func (s *StartScreen) loadSaveList() {
 
 	for i := range maxVisible {
 		sv := saves[i]
-		label := fmt.Sprintf("%s  -  %s", sv.Name, sv.SavedAt.Format("Jan 02 2006 15:04"))
+		label := formatSaveLabel(sv, s.installedMods)
 		btnW, btnH := elements.TextButtonSize(label, fontFace)
 
 		btn := elements.NewButtonFromConfig(elements.ButtonConfig{

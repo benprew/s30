@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/benprew/s30/game/domain"
+	"github.com/benprew/s30/game/mods"
 	"github.com/benprew/s30/game/world"
 )
 
@@ -16,12 +17,31 @@ const (
 	legacyMovementSpeedScale   = 6
 )
 
-// SaveGame writes the level to disk using the game's stable name and keeps only
-// the latest save of that game by pruning any earlier ones.
+// ActiveModRefs returns the ModRef list for the currently active mod, or nil
+// when running Vanilla.
+func ActiveModRefs() []ModRef {
+	active := mods.Active()
+	if active == nil {
+		return nil
+	}
+	return []ModRef{{
+		ID:      active.Manifest.ID,
+		Name:    active.Manifest.Name,
+		Version: active.Manifest.Version,
+	}}
+}
+
+// SaveGame writes the level to disk using the game's stable name, records any
+// active mod metadata, and keeps only the latest save of that game.
 func SaveGame(level *world.Level) (string, error) {
+	return SaveGameWithMods(level, ActiveModRefs())
+}
+
+// SaveGameWithMods writes the level to disk with explicit mod metadata.
+func SaveGameWithMods(level *world.Level, activeMods []ModRef) (string, error) {
 	saveName := level.SaveName()
 
-	jsonData, err := serializeSave(level)
+	jsonData, err := serializeSaveWithMods(level, activeMods)
 	if err != nil {
 		return "", fmt.Errorf("failed to serialize save data: %w", err)
 	}
@@ -34,11 +54,16 @@ func SaveGame(level *world.Level) (string, error) {
 }
 
 func serializeSave(level *world.Level) ([]byte, error) {
+	return serializeSaveWithMods(level, ActiveModRefs())
+}
+
+func serializeSaveWithMods(level *world.Level, activeMods []ModRef) ([]byte, error) {
 	saveData := &SaveData{
 		Name:    level.SaveName(),
 		GameID:  level.GameID,
 		Version: currentSaveVersion,
 		SavedAt: time.Now(),
+		Mods:    activeMods,
 		World:   level,
 	}
 

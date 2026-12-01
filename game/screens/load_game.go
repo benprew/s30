@@ -6,6 +6,7 @@ import (
 	"image/color"
 
 	"github.com/benprew/s30/assets"
+	"github.com/benprew/s30/game/mods"
 	"github.com/benprew/s30/game/save"
 	"github.com/benprew/s30/game/ui"
 	"github.com/benprew/s30/game/ui/elements"
@@ -20,11 +21,13 @@ import (
 // LoadGameScreen is the transparent overlay displaying saved games to load,
 // opened from the in-game menu or the start screen.
 type LoadGameScreen struct {
-	backdrop     *ebiten.Image
-	saves        []save.SaveInfo
-	saveButtons  []*elements.Button
-	backBtn      *elements.Button
-	SelectedSave string
+	backdrop      *ebiten.Image
+	saves         []save.SaveInfo
+	installedMods map[string]*mods.Mod
+	saveButtons   []*elements.Button
+	backBtn       *elements.Button
+	loadError     string
+	SelectedSave  string
 }
 
 func NewLoadGameScreen() *LoadGameScreen {
@@ -50,7 +53,9 @@ func (s *LoadGameScreen) loadSaveList() {
 	}
 
 	s.saves = saves
+	s.installedMods = installedModMap()
 	s.saveButtons = nil
+	s.loadError = ""
 
 	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
@@ -64,7 +69,7 @@ func (s *LoadGameScreen) loadSaveList() {
 
 	for i := range maxVisible {
 		sv := saves[i]
-		label := fmt.Sprintf("%s  -  %s", sv.Name, sv.SavedAt.Format("Jan 02 2006 15:04"))
+		label := formatSaveLabel(sv, s.installedMods)
 		btnW, btnH := elements.TextButtonSize(label, fontFace)
 
 		btn := elements.NewButtonFromConfig(elements.ButtonConfig{
@@ -106,6 +111,11 @@ func (s *LoadGameScreen) handleSelection(pos image.Point, clicked bool) screenui
 	}
 	for i, btn := range s.saveButtons {
 		if pos.In(btn.Bounds) {
+			if msg := missingModMessage(s.saves[i], s.installedMods); msg != "" {
+				s.loadError = msg
+				return screenui.LoadGameScr
+			}
+			s.loadError = ""
 			s.SelectedSave = s.saves[i].Path
 			return screenui.WorldScr
 		}
@@ -128,6 +138,11 @@ func (s *LoadGameScreen) Update(W, H int, scale float64) (screenui.ScreenName, s
 
 	target := s.handleSelection(ui.Position(), ui.Click(image.Rect(0, 0, W, H)))
 	return target, nil, nil
+}
+
+// SetLoadError displays an error message on the load overlay.
+func (s *LoadGameScreen) SetLoadError(msg string) {
+	s.loadError = msg
 }
 
 func (s *LoadGameScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
@@ -157,6 +172,16 @@ func (s *LoadGameScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
 
 	for _, btn := range s.saveButtons {
 		btn.Draw(screen, opts, scale)
+	}
+
+	if s.loadError != "" {
+		errFont := &text.GoTextFace{Source: fonts.MtgFont, Size: 18}
+		errW, _ := text.Measure(s.loadError, errFont, 0)
+		errOpts := &text.DrawOptions{}
+		errOpts.GeoM.Translate(float64(W)/2-errW/2, 610)
+		errOpts.GeoM.Scale(scale, scale)
+		errOpts.ColorScale.Scale(1, 0.4, 0.4, 1)
+		text.Draw(screen, s.loadError, errFont, errOpts)
 	}
 
 	if s.backBtn != nil {

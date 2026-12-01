@@ -11,6 +11,7 @@ type SaveInfo struct {
 	GameID  string
 	SavedAt time.Time
 	Path    string
+	Mods    []ModRef
 }
 
 func newestSaves(saves []SaveInfo) []SaveInfo {
@@ -44,6 +45,7 @@ func parseSaveInfoData(path string, data []byte) (SaveInfo, error) {
 		Name    string    `json:"name"`
 		GameID  string    `json:"game_id"`
 		SavedAt time.Time `json:"saved_at"`
+		Mods    []ModRef  `json:"mods,omitempty"`
 	}
 	if err := json.Unmarshal(data, &header); err != nil {
 		return SaveInfo{}, err
@@ -54,5 +56,16 @@ func parseSaveInfoData(path string, data []byte) (SaveInfo, error) {
 		GameID:  header.GameID,
 		SavedAt: header.SavedAt,
 		Path:    path,
+		Mods:    header.Mods,
 	}, nil
+}
+
+// ReadSaveHeader reads only the top-level metadata (including required mods) of
+// a save file without resolving card or world data.
+func ReadSaveHeader(savePath string) (SaveInfo, error) {
+	data, err := readSave(savePath)
+	if err != nil {
+		return SaveInfo{}, err
+	}
+	return parseSaveInfoData(savePath, data)
 }

@@ -14,15 +14,16 @@ import (
 
 // EnvironmentInfo captures machine and runtime environment details.
 type EnvironmentInfo struct {
-	OS           string  `json:"os"`
-	Arch         string  `json:"arch"`
-	GoVersion    string  `json:"go_version"`
-	GameVersion  string  `json:"game_version"`
-	ActiveScreen string  `json:"active_screen"`
-	FPS          float64 `json:"fps"`
-	TPS          float64 `json:"tps"`
-	WindowWidth  int     `json:"window_width"`
-	WindowHeight int     `json:"window_height"`
+	OS           string        `json:"os"`
+	Arch         string        `json:"arch"`
+	GoVersion    string        `json:"go_version"`
+	GameVersion  string        `json:"game_version"`
+	ActiveMods   []save.ModRef `json:"active_mods,omitempty"`
+	ActiveScreen string        `json:"active_screen"`
+	FPS          float64       `json:"fps"`
+	TPS          float64       `json:"tps"`
+	WindowWidth  int           `json:"window_width"`
+	WindowHeight int           `json:"window_height"`
 }
 
 // DuelReportState captures the full state and history of an in-progress or recently finished duel.
@@ -137,6 +138,20 @@ func (r *BugReport) toMarkdown(includeDetails bool) string {
 	fmt.Fprintf(&b, "- **Active Screen:** %s\n", r.ActiveScreen)
 	if r.Environment.GameVersion != "" {
 		fmt.Fprintf(&b, "- **Game Version:** %s\n", r.Environment.GameVersion)
+	}
+	if len(r.Environment.ActiveMods) > 0 {
+		parts := make([]string, 0, len(r.Environment.ActiveMods))
+		for _, m := range r.Environment.ActiveMods {
+			label := m.ID
+			if m.Name != "" {
+				label = fmt.Sprintf("%s (%s)", m.Name, m.ID)
+			}
+			if m.Version != "" {
+				label += " v" + m.Version
+			}
+			parts = append(parts, label)
+		}
+		fmt.Fprintf(&b, "- **Active Mods:** %s\n", strings.Join(parts, ", "))
 	}
 	if r.Environment.FPS > 0 {
 		fmt.Fprintf(&b, "- **FPS / TPS:** %.1f / %.1f\n", r.Environment.FPS, r.Environment.TPS)

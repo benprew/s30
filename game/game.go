@@ -159,18 +159,78 @@ func NewGameWithOptions(options Options) (*Game, error) {
 		mousePanY:     math.MinInt32,
 		currentScreen: screenui.StartScr,
 		prevScreen:    screenui.StartScr,
-		screenMap: map[screenui.ScreenName]screenui.Screen{
-			screenui.StartScr: screens.NewStartScreen(),
-		},
-		Difficulty: domain.DifficultyEasy,
-		audio:      am,
-		options:    options,
+		screenMap:     map[screenui.ScreenName]screenui.Screen{},
+		Difficulty:    domain.DifficultyEasy,
+		audio:         am,
+		options:       options,
 	}
+	g.screenMap[screenui.StartScr] = g.newStartScreen()
 	am.PlayBGM(gameaudio.BGMTitle)
 
 	ebiten.SetWindowSize(g.ScreenW, g.ScreenH)
 	ebiten.SetWindowClosingHandled(true)
 	return g, nil
+}
+
+func (g *Game) newStartScreen() *screens.StartScreen {
+	s := screens.NewStartScreen()
+	s.OnApplyMod = g.ActivateMod
+	return s
+}
+
+// ActivateMod switches to mod (or Vanilla when mod is nil), reloads all domain
+// and asset caches, and rebuilds the start screen so modded art/fonts/music
+// appear immediately.
+func (g *Game) ActivateMod(mod *mods.Mod) error {
+	if err := mods.Activate(mod, mods.ActivateOptions{
+		Audio:       g.audio,
+		ClearCaches: clearGameCaches,
+	}); err != nil {
+		return err
+	}
+	if g.screenMap != nil {
+		g.screenMap[screenui.StartScr] = g.newStartScreen()
+	}
+	if g.currentScreen == screenui.StartScr && g.audio != nil {
+		g.audio.PlayBGM(gameaudio.BGMTitle)
+	}
+	return nil
+}
+
+func (g *Game) syncModForSave(savePath string) error {
+	header, err := save.ReadSaveHeader(savePath)
+	if err != nil {
+		return fmt.Errorf("read save header: %w", err)
+	}
+
+	active := mods.Active()
+	if len(header.Mods) == 0 {
+		if active != nil {
+			return g.ActivateMod(nil)
+		}
+		return nil
+	}
+
+	want := header.Mods[0]
+	if active != nil && active.Manifest.ID == want.ID {
+		if want.Version != "" && active.Manifest.Version != want.Version {
+			fmt.Printf("mods: save used %s v%s, loading with v%s\n", want.ID, want.Version, active.Manifest.Version)
+		}
+		return nil
+	}
+
+	m, err := mods.FindByID(want.ID)
+	if err != nil {
+		name := want.Name
+		if name == "" {
+			name = want.ID
+		}
+		return fmt.Errorf("this save requires mod %q (%s), which is not installed", name, want.ID)
+	}
+	if want.Version != "" && m.Manifest.Version != want.Version {
+		fmt.Printf("mods: save used %s v%s, loading with v%s\n", want.ID, want.Version, m.Manifest.Version)
+	}
+	return g.ActivateMod(m)
 }
 
 func (g *Game) initWorld(level *world.Level) error {
@@ -202,6 +262,9 @@ func (g *Game) initWorld(level *world.Level) error {
 }
 
 func (g *Game) loadSave(savePath string) error {
+	if err := g.syncModForSave(savePath); err != nil {
+		return err
+	}
 	level, err := save.LoadGame(savePath)
 	if err != nil {
 		return fmt.Errorf("failed to load save: %w", err)
@@ -363,6 +426,10 @@ func (g *Game) Update() error {
 	// Entering the world from the start screen builds the world first.
 	if prevScreen == screenui.StartScr && name == screenui.WorldScr {
 		if transitionErr := g.handleStartTransition(); transitionErr != nil {
+			if startScr, ok := g.screenMap[screenui.StartScr].(*screens.StartScreen); ok {
+				startScr.SetLoadError(transitionErr.Error())
+				return nil
+			}
 			return transitionErr
 		}
 	}
@@ -370,8 +437,11 @@ func (g *Game) Update() error {
 	// Entering the world from the in-game load screen loads the selected save.
 	if prevScreen == screenui.LoadGameScr && name == screenui.WorldScr {
 		if loadScr, ok := g.screenMap[screenui.LoadGameScr].(*screens.LoadGameScreen); ok && loadScr.SelectedSave != "" {
-			if err := g.loadSave(loadScr.SelectedSave); err != nil {
-				return err
+			savePath := loadScr.SelectedSave
+			loadScr.SelectedSave = ""
+			if err := g.loadSave(savePath); err != nil {
+				loadScr.SetLoadError(err.Error())
+				return nil
 			}
 		}
 	}
@@ -582,15 +652,6 @@ func (g *Game) SaveGame() error {
 }
 
 func LoadSavedGame(savePath string) (*Game, error) {
-	level, err := save.LoadGame(savePath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load game: %w", err)
-	}
-
-	if err := level.RebuildSprites(); err != nil {
-		return nil, fmt.Errorf("failed to rebuild sprites: %w", err)
-	}
-
 	am := gameaudio.NewAudioManager()
 
 	scale := 1.0
@@ -608,7 +669,7 @@ func LoadSavedGame(savePath string) (*Game, error) {
 		audio:      am,
 	}
 
-	if err := g.initWorld(level); err != nil {
+	if err := g.loadSave(savePath); err != nil {
 		return nil, err
 	}
 

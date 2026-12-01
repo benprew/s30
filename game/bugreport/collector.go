@@ -31,6 +31,7 @@ func CollectEnvironment(activeScreen string) EnvironmentInfo {
 		Arch:         runtime.GOARCH,
 		GoVersion:    runtime.Version(),
 		GameVersion:  version.Current,
+		ActiveMods:   save.ActiveModRefs(),
 		ActiveScreen: activeScreen,
 		FPS:          fps,
 		TPS:          tps,
