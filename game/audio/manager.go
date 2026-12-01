@@ -356,7 +356,7 @@ func NewAudioManager() *AudioManager {
 }
 
 func decodeOgg(path string) []byte {
-	data, err := assets.AudioFS.ReadFile(path)
+	data, err := assets.ReadFile(path)
 	if err != nil {
 		fmt.Printf("audio: failed to load %s: %v\n", path, err)
 		return nil
@@ -608,7 +608,7 @@ func (am *AudioManager) startBGM(bgm BGM) {
 		return
 	}
 
-	data, err := assets.AudioFS.ReadFile(path)
+	data, err := assets.ReadFile(path)
 	if err != nil {
 		fmt.Printf("audio: failed to load BGM %s: %v\n", path, err)
 		return

@@ -19,7 +19,7 @@ var Rogues = loadRogues()
 
 func (c *Character) LoadImages() error {
 	if c.Visage == nil {
-		data, err := assets.RogueVisageFS.ReadFile("art/rogues/" + c.VisageFn)
+		data, err := assets.ReadFile(assets.DirRogueVisages + "/" + c.VisageFn)
 		if err != nil {
 			fmt.Printf("ERROR: Loading Visage: %v", err)
 		}
@@ -30,7 +30,7 @@ func (c *Character) LoadImages() error {
 		c.Visage = img
 	}
 	if c.WalkingSprite == nil {
-		data, err := assets.RogueSpriteFS.ReadFile("art/screens/world/characters/" + c.WalkingSpriteFn)
+		data, err := assets.ReadFile(assets.DirCharacters + "/" + c.WalkingSpriteFn)
 		if err != nil {
 			fmt.Printf("ERROR: Loading Walking for %s: %v", c.Name, err)
 		}
@@ -41,7 +41,7 @@ func (c *Character) LoadImages() error {
 		c.WalkingSprite = spr
 	}
 	if c.ShadowSprite == nil {
-		data, err := assets.RogueSpriteFS.ReadFile("art/screens/world/characters/" + c.WalkingShadowSpriteFn)
+		data, err := assets.ReadFile(assets.DirCharacters + "/" + c.WalkingShadowSpriteFn)
 		if err != nil {
 			fmt.Printf("ERROR: Loading Shadow: %v", err)
 		}
@@ -141,9 +141,9 @@ func analyzeColors(collection CardCollection) (string, []string) {
 
 func loadRogues() map[string]*Character {
 	rogues := make(map[string]*Character)
-	configDir := "configs/rogues"
+	configDir := assets.DirRogueConfigs
 
-	files, err := assets.RogueCfgFS.ReadDir(configDir)
+	files, err := assets.ReadDir(configDir)
 	if err != nil {
 		panic(err)
 	}
@@ -153,7 +153,7 @@ func loadRogues() map[string]*Character {
 			continue
 		}
 
-		data, err := assets.RogueCfgFS.ReadFile(path.Join("configs/rogues", f.Name()))
+		data, err := assets.ReadFile(path.Join(configDir, f.Name()))
 		if err != nil {
 			panic(fmt.Errorf("error reading embedded %s: %w", f.Name(), err))
 		}

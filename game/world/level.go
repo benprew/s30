@@ -10,7 +10,6 @@ import (
 	"github.com/benprew/s30/assets"
 	"github.com/benprew/s30/game/domain"
 	"github.com/benprew/s30/game/timing"
-	"github.com/benprew/s30/game/ui/imageutil"
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
@@ -100,56 +99,55 @@ func NewLevelWithSeed(c *domain.Player, seed int64) (*Level, error) {
 	// marsh, desert, forest, mountain, plains
 	// foliage is 206x134
 	// land tile is 206x102
-	foliage, err := imageutil.LoadSpriteSheet(5, 11, assets.Land_png)
+	foliage, err := loadWorldSheet(5, 11, assets.PathLand)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load embedded spritesheet: %s", err)
 	}
-	// shadows for lands
-	Sfoliage, err := imageutil.LoadSpriteSheet(5, 11, assets.Sland_png)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load embedded spritesheet: %s", err)
-	}
-
-	foliage2, err := imageutil.LoadSpriteSheet(5, 11, assets.Land2_png)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load embedded spritesheet: %s", err)
-	}
-	Sfoliage2, err := imageutil.LoadSpriteSheet(5, 11, assets.Sland2_png)
+	Sfoliage, err := loadWorldSheet(5, 11, assets.PathSland)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load embedded spritesheet: %s", err)
 	}
 
-	Cstline2, err := imageutil.LoadSpriteSheet(4, 14, assets.Cstline2_png)
+	foliage2, err := loadWorldSheet(5, 11, assets.PathLand2)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load embedded spritesheet: %s", err)
 	}
-	cstline1, err := imageutil.LoadSpriteSheet(4, 21, assets.Cstline_png)
+	Sfoliage2, err := loadWorldSheet(5, 11, assets.PathSland2)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load embedded spritesheet: %s", err)
+	}
+
+	Cstline2, err := loadWorldSheet(4, 14, assets.PathCstline2)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load embedded spritesheet: %s", err)
+	}
+	cstline1, err := loadWorldSheet(4, 21, assets.PathCstline)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load Cstline1 spritesheet: %s", err)
 	}
 
-	citySprites, err := imageutil.LoadSpriteSheet(6, 4, assets.Cities1_png)
+	citySprites, err := loadWorldSheet(6, 4, assets.PathCities1)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load city spritesheet Castles1.spr.png: %w", err)
 	}
 
-	dungeonSprites, err := imageutil.LoadSpriteSheet(6, 4, assets.Dungeons_png)
+	dungeonSprites, err := loadWorldSheet(6, 4, assets.PathDungeons)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load dungeon spritesheet Locatn03.spr.png: %w", err)
 	}
 
-	castles1, err := imageutil.LoadSpriteSheet(2, 6, assets.Castles1_png)
+	castles1, err := loadWorldSheet(2, 6, assets.PathCastles1)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load castle spritesheet Castles1.spr.png: %w", err)
 	}
-	castles2, err := imageutil.LoadSpriteSheet(2, 6, assets.Castles2_png)
+	castles2, err := loadWorldSheet(2, 6, assets.PathCastles2)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load castle spritesheet Castles2.spr.png: %w", err)
 	}
 	l.castles1Sprites = castles1
 	l.castles2Sprites = castles2
 
-	roads, err := imageutil.LoadSpriteSheet(6, 2, assets.Roads_png)
+	roads, err := loadWorldSheet(6, 2, assets.PathRoads)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load city spritesheet Roads_png: %w", err)
 	}

@@ -43,7 +43,7 @@ func NewArenaChampionScreen() *ArenaEntryScreen {
 }
 
 func newArenaMessageScreen(champion bool) *ArenaEntryScreen {
-	background, _ := imageutil.LoadImage(assets.DuelWinBg_png)
+	background, _ := imageutil.LoadAssetImage(assets.PathDuelWinBg)
 	panelW, panelH := 820, 310
 	if champion {
 		panelW, panelH = 740, 230
@@ -75,7 +75,7 @@ func newArenaMessageScreen(champion bool) *ArenaEntryScreen {
 }
 
 func arenaButton(label string, index, x, y, width int, face *text.GoTextFace) *elements.Button {
-	sprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	sprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		panic(err)
 	}

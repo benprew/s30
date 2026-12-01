@@ -68,21 +68,21 @@ type WorldFrame struct {
 }
 
 func NewWorldFrame(p *domain.Player) (*WorldFrame, error) {
-	img, err := imageutil.LoadImage(assets.WorldFrame_png)
+	img, err := imageutil.LoadAssetImage(assets.PathWorldFrame)
 	if err != nil {
 		return nil, err
 	}
-	worldSprs, err := imageutil.LoadSpriteSheet(12, 5, assets.WorldSpr_png)
-	if err != nil {
-		return nil, err
-	}
-
-	amuletSprs, err := imageutil.LoadSpriteSheet(5, 1, assets.Amsprite_png)
+	worldSprs, err := imageutil.LoadAssetSpriteSheet(12, 5, assets.PathWorldSpr)
 	if err != nil {
 		return nil, err
 	}
 
-	questSprs, err := imageutil.LoadSpriteSheet(2, 1, assets.QuestScroll_png)
+	amuletSprs, err := imageutil.LoadAssetSpriteSheet(5, 1, assets.PathAmsprite)
+	if err != nil {
+		return nil, err
+	}
+
+	questSprs, err := imageutil.LoadAssetSpriteSheet(2, 1, assets.PathQuestScroll)
 	if err != nil {
 		return nil, err
 	}

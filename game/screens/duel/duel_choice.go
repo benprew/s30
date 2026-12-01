@@ -182,7 +182,7 @@ func (s *DuelScreen) initChoiceUI() {
 }
 
 func (s *DuelScreen) initChoiceButtons(labels []string) {
-	sprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	sprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		logging.Printf(logging.Duel, "Error loading choice button sprites: %v\n", err)
 		s.choice.initialized = false

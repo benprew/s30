@@ -118,11 +118,7 @@ func NewQuestRewardScreen(rewards []domain.DeckQuestReward, city *domain.City, p
 }
 
 func loadQuestRewardBg() *ebiten.Image {
-	data, err := assets.DuelFS.ReadFile("art/screens/duel/Winbk_Questn.pic.png")
-	if err != nil {
-		return nil
-	}
-	img, err := imageutil.LoadImage(data)
+	img, err := imageutil.LoadAssetImage(assets.DirDuel + "/Winbk_Questn.pic.png")
 	if err != nil {
 		return nil
 	}

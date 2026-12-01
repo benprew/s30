@@ -76,7 +76,7 @@ func newDuelAnteScreen(player *domain.Player, enemy *domain.Enemy, level *world.
 		arenaRound: arenaRound,
 	}
 
-	btnSprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		panic(fmt.Sprintf("Error loading button sprites: %v", err))
 	}
@@ -405,14 +405,9 @@ func loadBackgroundForEnemy(enemy *domain.Enemy) *ebiten.Image {
 		backgroundFile = "art/screens/duel_ante/Prdgrn.pic.png"
 	}
 
-	data, err := assets.DuelAnteFS.ReadFile(backgroundFile)
+	img, err := imageutil.LoadAssetImage(backgroundFile)
 	if err != nil {
 		fmt.Printf("Error loading background %s: %v\n", backgroundFile, err)
-	}
-
-	img, err := imageutil.LoadImage(data)
-	if err != nil {
-		fmt.Printf("Error decoding background %s: %v\n", backgroundFile, err)
 	}
 	return img
 }
@@ -447,11 +442,19 @@ func selectEnemyAnteCard(collection domain.CardCollection, deckIndex int) *domai
 }
 
 func loadVisageBorder() []*ebiten.Image {
-	return imageutil.LoadButtonMap(assets.DuelAnteBorder_png, assets.DuelAnteBorderMap_json)
+	imgs, err := imageutil.LoadAssetButtonMap(assets.PathDuelAnteBorder, assets.PathDuelAnteBorderMap)
+	if err != nil {
+		panic(err)
+	}
+	return imgs
 }
 
 func loadPlayerStatsUI() []*ebiten.Image {
-	return imageutil.LoadButtonMap(assets.DuelAnteStats_png, assets.DuelAnteStatsMap_json)
+	imgs, err := imageutil.LoadAssetButtonMap(assets.PathDuelAnteStats, assets.PathDuelAnteStatsMap)
+	if err != nil {
+		panic(err)
+	}
+	return imgs
 }
 
 func (s *DuelAnteScreen) WonCards() []*domain.Card {

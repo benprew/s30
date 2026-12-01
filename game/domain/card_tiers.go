@@ -35,8 +35,12 @@ type cardTiersRaw struct {
 var cardNameToTier = loadCardNameToTier()
 
 func loadCardNameToTier() map[string]CardTier {
+	data, err := assets.ReadFile(assets.PathCardTiersTOML)
+	if err != nil {
+		panic(fmt.Errorf("error reading card_tiers.toml: %w", err))
+	}
 	var raw cardTiersRaw
-	if _, err := toml.Decode(string(assets.CardTiers_toml), &raw); err != nil {
+	if _, err := toml.Decode(string(data), &raw); err != nil {
 		panic(fmt.Errorf("error decoding card_tiers.toml: %w", err))
 	}
 
@@ -88,8 +92,12 @@ func BasePriceForTier(tier CardTier) int {
 var CardsByTier = loadCardTiers()
 
 func loadCardTiers() map[CardTier][]*Card {
+	data, err := assets.ReadFile(assets.PathCardTiersTOML)
+	if err != nil {
+		panic(fmt.Errorf("error reading card_tiers.toml: %w", err))
+	}
 	var raw cardTiersRaw
-	if _, err := toml.Decode(string(assets.CardTiers_toml), &raw); err != nil {
+	if _, err := toml.Decode(string(data), &raw); err != nil {
 		panic(fmt.Errorf("error decoding card_tiers.toml: %w", err))
 	}
 

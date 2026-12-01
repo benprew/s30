@@ -20,7 +20,11 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 	os.Args = append([]string{os.Args[0]}, os.Args[indexOfSeparator(os.Args)+1:]...)
-	img, _, err := image.Decode(bytes.NewReader(assets.CardBlank_png))
+	blankData, err := assets.ReadFile(assets.PathCardBlank)
+	if err != nil {
+		panic(err)
+	}
+	img, _, err := image.Decode(bytes.NewReader(blankData))
 	if err != nil {
 		panic(err)
 	}

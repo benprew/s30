@@ -79,8 +79,7 @@ func NewScrollableList(
 	orientation int,
 	position *layout.Position,
 ) (*ScrollableList, error) {
-	// Load the sprite map for navigation buttons
-	sprites, err := imageutil.LoadMappedSprite(assets.MiniMapFrameSprite_png, assets.MiniMapFrameSprite_json)
+	sprites, err := imageutil.LoadAssetMappedSprite(assets.PathMiniMapFrameSprite, assets.PathMiniMapFrameSpriteMap)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load map button sprites: %w", err)
 	}

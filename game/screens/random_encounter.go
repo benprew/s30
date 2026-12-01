@@ -89,7 +89,7 @@ func NewRandomEncounterScreen(player *domain.Player, landName string, terrainTyp
 		fmt.Println("Warning: could not find land card:", landName)
 	}
 
-	btnSprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		panic(err)
 	}
@@ -110,10 +110,7 @@ func NewRandomEncounterScreen(player *domain.Player, landName string, terrainTyp
 	}
 	var bg *ebiten.Image
 	if bgFile != "" {
-		data, err := assets.RandEncounterFS.ReadFile(bgFile)
-		if err == nil {
-			bg, _ = imageutil.LoadImage(data)
-		}
+		bg, _ = imageutil.LoadAssetImage(bgFile)
 	}
 
 	return &RandomEncounterScreen{

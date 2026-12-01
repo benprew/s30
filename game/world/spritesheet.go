@@ -15,9 +15,13 @@ type SpriteSheet struct {
 	Ice    *ebiten.Image
 }
 
+func loadWorldSheet(cols, rows int, assetPath string) ([][]*ebiten.Image, error) {
+	return imageutil.LoadAssetSpriteSheet(cols, rows, assetPath)
+}
+
 // LoadWorldTileSheet loads the embedded SpriteSheet.
 func LoadWorldTileSheet(tileWidth, tileHeight int) (*SpriteSheet, error) {
-	sheet, err := imageutil.LoadSpriteSheet(6, 1, assets.Landtile_png)
+	sheet, err := loadWorldSheet(6, 1, assets.PathLandtile)
 	if err != nil {
 		return nil, err
 	}

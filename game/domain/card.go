@@ -124,7 +124,11 @@ type Card struct {
 var CARDS = loadCardsWithAbilities()
 
 func loadCardsWithAbilities() []*Card {
-	return LoadCardDatabase(bytes.NewReader(assets.Cards_json))
+	data, err := assets.ReadFile(assets.PathCardsJSON)
+	if err != nil {
+		panic(fmt.Errorf("error reading card database: %w", err))
+	}
+	return LoadCardDatabase(bytes.NewReader(data))
 }
 
 func (c *Card) Name() string {

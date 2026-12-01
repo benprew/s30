@@ -1092,34 +1092,25 @@ func (s *DuelScreen) loadImages() {
 	s.spellChainBg = loadDuelImage("Winbk_Spellchain.pic.png")
 	s.messageBg = loadDuelImage("Winbk_Telluser.pic.png")
 
-	statbutt, err := imageutil.LoadSpriteSheet(16, 1, assets.Statbutt_png)
+	statbutt, err := imageutil.LoadAssetSpriteSheet(16, 1, assets.PathStatbutt)
 	if err != nil {
 		fmt.Printf("Error loading Statbutt sprite sheet: %v\n", err)
 		return
 	}
 	s.doneBtn = [3]*ebiten.Image{statbutt[0][11], statbutt[0][12], statbutt[0][13]}
 
-	abilityData, err := assets.DuelFS.ReadFile("art/screens/duel/Abilities.pic.png")
-	if err == nil {
-		sprites, err := imageutil.LoadSpriteSheet(1, 18, abilityData)
-		if err == nil {
-			s.abilityIcons = make([]*ebiten.Image, 18)
-			for i := range 18 {
-				s.abilityIcons[i] = sprites[i][0]
-			}
+	if sprites, err := imageutil.LoadAssetSpriteSheet(1, 18, assets.DirDuel+"/Abilities.pic.png"); err == nil {
+		s.abilityIcons = make([]*ebiten.Image, 18)
+		for i := range 18 {
+			s.abilityIcons[i] = sprites[i][0]
 		}
 	}
 }
 
 func loadDuelImage(name string) *ebiten.Image {
-	data, err := assets.DuelFS.ReadFile("art/screens/duel/" + name)
+	img, err := imageutil.LoadAssetImage(assets.DirDuel + "/" + name)
 	if err != nil {
 		fmt.Printf("Error loading duel image %s: %v\n", name, err)
-		return nil
-	}
-	img, err := imageutil.LoadImage(data)
-	if err != nil {
-		fmt.Printf("Error decoding duel image %s: %v\n", name, err)
 		return nil
 	}
 	return img
@@ -3862,7 +3853,7 @@ func (s *DuelScreen) initMulligan() {
 	s.mulliganSelected = make(map[uuid.UUID]bool)
 	s.mulliganPreviewIdx = -1
 
-	btnSprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		logging.Printf(logging.Duel, "Error loading mulligan button sprites: %v\n", err)
 		return

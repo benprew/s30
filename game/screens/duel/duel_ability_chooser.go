@@ -21,7 +21,7 @@ import (
 func (s *DuelScreen) enterAbilityChoosingMode(actions []interactive.ActionOption) {
 	s.abilityChoosingActions = actions
 
-	btnSprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		logging.Printf(logging.Duel, "Error loading ability choice button sprites: %v\n", err)
 		return

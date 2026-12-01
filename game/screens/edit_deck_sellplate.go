@@ -45,7 +45,7 @@ var (
 // fill instead of drawing nothing.
 func goldPlateImage() *ebiten.Image {
 	goldPlateOnce.Do(func() {
-		if img, err := imageutil.LoadImage(assets.EditDeckGoldPlate_png); err == nil {
+		if img, err := imageutil.LoadAssetImage(assets.PathEditDeckGoldPlate); err == nil {
 			goldPlateImg = img
 		}
 	})

@@ -58,9 +58,9 @@ func QuestDefList() []*Quest {
 
 func loadQuestDefs() map[string]*Quest {
 	defs := make(map[string]*Quest)
-	configDir := "configs/quests"
+	configDir := assets.DirQuestConfigs
 
-	files, err := assets.QuestCfgFS.ReadDir(configDir)
+	files, err := assets.ReadDir(configDir)
 	if err != nil {
 		panic(fmt.Errorf("error reading quest configs: %w", err))
 	}
@@ -69,7 +69,7 @@ func loadQuestDefs() map[string]*Quest {
 		if !strings.HasSuffix(f.Name(), ".toml") {
 			continue
 		}
-		data, err := assets.QuestCfgFS.ReadFile(path.Join(configDir, f.Name()))
+		data, err := assets.ReadFile(path.Join(configDir, f.Name()))
 		if err != nil {
 			panic(fmt.Errorf("error reading embedded %s: %w", f.Name(), err))
 		}

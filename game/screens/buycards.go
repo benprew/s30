@@ -41,7 +41,7 @@ const (
 )
 
 func NewBuyCardsScreen(city *domain.City, player *domain.Player, W, H int) *BuyCardsScreen {
-	bgImg, err := imageutil.LoadImage(assets.BuyCards_png)
+	bgImg, err := imageutil.LoadAssetImage(assets.PathBuyCards)
 	if err != nil {
 		panic(fmt.Sprintf("Unable to load BuyCards.png: %s", err))
 	}
@@ -50,11 +50,13 @@ func NewBuyCardsScreen(city *domain.City, player *domain.Player, W, H int) *BuyC
 		city.CardsForSale = domain.MkCards()
 	}
 
-	sprite := imageutil.LoadButtonMap(assets.BuyCardsSprite_png, assets.BuyCardsSpriteMap_json)
+	sprite, err := imageutil.LoadAssetButtonMap(assets.PathBuyCardsSprite, assets.PathBuyCardsSpriteMap)
+	if err != nil {
+		panic(fmt.Sprintf("Unable to load BuyCards button map: %s", err))
+	}
 	title := imageutil.ScaleImage(ebiten.NewImageFromImage(sprite[4]), SCALE)
 
-	// Use LoadSpriteSheet to extract the card frame from Buybuttons.spr.png (6x2 grid, frame at 0,0)
-	frames, err := imageutil.LoadSpriteSheet(6, 2, assets.BuyButtons_png)
+	frames, err := imageutil.LoadAssetSpriteSheet(6, 2, assets.PathBuyButtons)
 	if err != nil {
 		panic(fmt.Sprintf("Unable to load Buybuttons.spr.png: %s", err))
 	}
@@ -295,7 +297,10 @@ func (s *BuyCardsScreen) resetCards() {
 }
 
 func (s *BuyCardsScreen) mkCardButtons() ([]*elements.Button, map[int]bool) {
-	sprite := imageutil.LoadButtonMap(assets.BuyCardsSprite_png, assets.BuyCardsSpriteMap_json)
+	sprite, err := imageutil.LoadAssetButtonMap(assets.PathBuyCardsSprite, assets.PathBuyCardsSpriteMap)
+	if err != nil {
+		panic(fmt.Sprintf("Unable to load BuyCards button map: %s", err))
+	}
 	btnFontFace := &text.GoTextFace{
 		Source: fonts.MtgFont,
 		Size:   24,
@@ -375,7 +380,7 @@ func (s *BuyCardsScreen) mkCardButtons() ([]*elements.Button, map[int]bool) {
 }
 
 func mkPurchaseButtons() []*elements.Button {
-	btnSprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		panic(fmt.Sprintf("Unable to load purchase buttons: %s", err))
 	}

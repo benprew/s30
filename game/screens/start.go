@@ -115,7 +115,7 @@ var colorOrder = []domain.ColorMask{
 }
 
 func NewStartScreen() *StartScreen {
-	btnSprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		panic(fmt.Sprintf("Error loading button sprites: %v", err))
 	}
@@ -132,9 +132,9 @@ func NewStartScreen() *StartScreen {
 		SelectedColor:      domain.ColorColorless,
 	}
 
-	s.background = scaledFullScreen(assets.StartTitle_png)
-	s.menu2Bg = scaledFullScreen(assets.StartMenu2_png)
-	s.menu3Bg = scaledFullScreen(assets.StartMenu3_png)
+	s.background = scaledFullScreen(assets.PathStartTitle)
+	s.menu2Bg = scaledFullScreen(assets.PathStartMenu2)
+	s.menu3Bg = scaledFullScreen(assets.PathStartMenu3)
 
 	s.newGameBtn = elements.NewButtonFromConfig(elements.ButtonConfig{
 		Normal:  btnSprites[0][0],
@@ -175,8 +175,8 @@ func NewStartScreen() *StartScreen {
 	// The Menu2 background paints four drop-shadow slots at these centers
 	// (1024x768 virtual coords); buttons are scaled and placed to fill them.
 	s.difficultyButtons = buildIconButtons(iconButtonOpts{
-		normalAsset: assets.StartMenu2Norm_png,
-		hoverAsset:  assets.StartMenu2Hi_png,
+		normalAsset: assets.PathStartMenu2Norm,
+		hoverAsset:  assets.PathStartMenu2Hi,
 		n:           len(difficultyOrder),
 		idPrefix:    "difficulty",
 		centerX:     826,
@@ -184,8 +184,8 @@ func NewStartScreen() *StartScreen {
 		slotCenters: []int{188, 349, 507, 667},
 	})
 	s.colorButtons = buildIconButtons(iconButtonOpts{
-		normalAsset: assets.StartMenu3But1_png,
-		hoverAsset:  assets.StartMenu3but_png,
+		normalAsset: assets.PathStartMenu3But1,
+		hoverAsset:  assets.PathStartMenu3but,
 		n:           len(colorOrder),
 		idPrefix:    "color",
 		centerX:     110,
@@ -214,8 +214,8 @@ func NewStartScreen() *StartScreen {
 
 // scaledFullScreen loads a 640x480 .pic.png background and scales it to fill
 // the 1024x768 virtual canvas.
-func scaledFullScreen(asset []byte) *ebiten.Image {
-	img, err := imageutil.LoadImage(asset)
+func scaledFullScreen(assetPath string) *ebiten.Image {
+	img, err := imageutil.LoadAssetImage(assetPath)
 	if err != nil {
 		panic(fmt.Sprintf("Error loading background: %v", err))
 	}
@@ -226,7 +226,7 @@ func scaledFullScreen(asset []byte) *ebiten.Image {
 }
 
 type iconButtonOpts struct {
-	normalAsset, hoverAsset []byte
+	normalAsset, hoverAsset string
 	n                       int
 	idPrefix                string
 	centerX                 int
@@ -240,11 +240,11 @@ type iconButtonOpts struct {
 // buildIconButtons slices a vertically-stacked sprite sheet into n button
 // images. If opts.scale != 1.0 the sheet is rescaled before slicing.
 func buildIconButtons(opts iconButtonOpts) []*elements.Button {
-	normSheet, err := imageutil.LoadImage(opts.normalAsset)
+	normSheet, err := imageutil.LoadAssetImage(opts.normalAsset)
 	if err != nil {
 		panic(fmt.Sprintf("Error loading %s normal sprites: %v", opts.idPrefix, err))
 	}
-	hiSheet, err := imageutil.LoadImage(opts.hoverAsset)
+	hiSheet, err := imageutil.LoadAssetImage(opts.hoverAsset)
 	if err != nil {
 		panic(fmt.Sprintf("Error loading %s hover sprites: %v", opts.idPrefix, err))
 	}
@@ -523,7 +523,7 @@ func (s *StartScreen) loadSaveList() {
 	s.saves = saves
 	s.saveButtons = nil
 
-	btnSprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		fmt.Printf("Error loading button sprites: %v\n", err)
 		return

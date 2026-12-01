@@ -83,15 +83,15 @@ var filterTypeCells = []filterCell{
 // buttons (colors first, then card types). Positions are assigned each frame by
 // layoutFilterButtons since they depend on the screen height.
 func createFilterButtons() ([]*filterButton, error) {
-	normal, err := imageutil.LoadSpriteSheet(filterSheetCols, filterSheetRows, assets.EditDeckFilterSheet_png)
+	normal, err := imageutil.LoadAssetSpriteSheet(filterSheetCols, filterSheetRows, assets.PathEditDeckFilterSheet)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load filter sheet: %w", err)
 	}
-	hover, err := imageutil.LoadSpriteSheet(filterSheetCols, filterSheetRows, assets.EditDeckFilterSheetHover_png)
+	hover, err := imageutil.LoadAssetSpriteSheet(filterSheetCols, filterSheetRows, assets.PathEditDeckFilterSheetHover)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load filter hover sheet: %w", err)
 	}
-	pressed, err := imageutil.LoadSpriteSheet(filterSheetCols, filterSheetRows, assets.EditDeckFilterSheetPressed_png)
+	pressed, err := imageutil.LoadAssetSpriteSheet(filterSheetCols, filterSheetRows, assets.PathEditDeckFilterSheetPressed)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load filter pressed sheet: %w", err)
 	}

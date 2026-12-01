@@ -82,7 +82,7 @@ func NewWinDuelScreen(player *domain.Player, reward domain.DuelReward, bonusCard
 	requiredWidth := textWidth + paddingX
 	requiredHeight := textHeight + paddingY
 
-	textBg, _ := imageutil.LoadImage(assets.DuelWinTextBox_png)
+	textBg, _ := imageutil.LoadAssetImage(assets.PathDuelWinTextBox)
 	bgBounds := textBg.Bounds()
 	scaleX := requiredWidth / float64(bgBounds.Dx())
 	scaleY := requiredHeight / float64(bgBounds.Dy())
@@ -98,7 +98,7 @@ func NewWinDuelScreen(player *domain.Player, reward domain.DuelReward, bonusCard
 	}
 	tb.Position = &layout.Position{Anchor: layout.TopCenter, OffsetX: -int(requiredWidth / 2), OffsetY: 20}
 
-	bgImg, _ := imageutil.LoadImage(assets.DuelWinBg_png)
+	bgImg, _ := imageutil.LoadAssetImage(assets.PathDuelWinBg)
 	bgImg = imageutil.ScaleImage(bgImg, 1.6)
 
 	cards := layoutCards(reward.Cards)
@@ -110,7 +110,7 @@ func NewWinDuelScreen(player *domain.Player, reward domain.DuelReward, bonusCard
 
 	rewardPanel, rewardPanelX, rewardPanelY := createRewardPanel(reward)
 
-	btnSprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	var sprites [3]*ebiten.Image
 	if err == nil && len(btnSprites) > 0 && len(btnSprites[0]) >= 3 {
 		sprites = [3]*ebiten.Image{btnSprites[0][0], btnSprites[0][1], btnSprites[0][2]}
@@ -193,7 +193,7 @@ func createRewardPanel(reward domain.DuelReward) (*ebiten.Image, int, int) {
 	}
 
 	if len(reward.Amulets) > 0 {
-		amuletSprs, _ := imageutil.LoadSpriteSheet(5, 1, assets.Amsprite_png)
+		amuletSprs, _ := imageutil.LoadAssetSpriteSheet(5, 1, assets.PathAmsprite)
 		amuletColors := []struct {
 			mask  domain.ColorMask
 			name  string

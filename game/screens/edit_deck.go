@@ -100,13 +100,12 @@ func (s *EditDeckScreen) IsOverlay() bool { return false }
 
 // NewEditDeckScreen creates a new edit deck screen
 func NewEditDeckScreen(player *domain.Player, city *domain.City, W, H int) (*EditDeckScreen, error) {
-	// Load the collection background
-	collectionBg, err := imageutil.LoadImage(assets.EditDeckBg_png)
+	collectionBg, err := imageutil.LoadAssetImage(assets.PathEditDeckBg)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load edit deck background: %w", err)
 	}
 
-	tileImg, err := imageutil.LoadImage(assets.EditDeckTile_png)
+	tileImg, err := imageutil.LoadAssetImage(assets.PathEditDeckTile)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load edit deck tile: %w", err)
 	}
@@ -212,7 +211,7 @@ func NewEditDeckScreen(player *domain.Player, city *domain.City, W, H int) (*Edi
 }
 
 func loadEditDeckBackground(deckAreaBounds image.Rectangle) (*ebiten.Image, error) {
-	terrain, err := imageutil.LoadImage(assets.EditDeckTerrain_png)
+	terrain, err := imageutil.LoadAssetImage(assets.PathEditDeckTerrain)
 	if err != nil {
 		return nil, err
 	}
@@ -657,7 +656,7 @@ func (s *EditDeckScreen) drawLeaveWarning(screen *ebiten.Image, scale float64) {
 }
 
 func newLeaveWarningButton() *elements.Button {
-	btnSprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		panic(err)
 	}

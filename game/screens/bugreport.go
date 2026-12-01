@@ -77,7 +77,7 @@ func (s *BugReportScreen) IsFramed() bool { return false }
 func (s *BugReportScreen) IsOverlay() bool { return true }
 
 func (s *BugReportScreen) setupButtons() {
-	btnSprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		panic(err)
 	}

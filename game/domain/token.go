@@ -15,8 +15,13 @@ import (
 var TOKENS = loadTokenCards()
 
 func loadTokenCards() []*Card {
+	data, err := assets.ReadFile(assets.PathTokenCardsJSON)
+	if err != nil {
+		log.Printf("Error reading token card data: %v", err)
+		return nil
+	}
 	var tokenJSON []*CardJSON
-	if err := json.Unmarshal(assets.TokenCards_json, &tokenJSON); err != nil {
+	if err := json.Unmarshal(data, &tokenJSON); err != nil {
 		log.Printf("Error unmarshalling token card data: %v", err)
 		return nil
 	}

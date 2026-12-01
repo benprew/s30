@@ -49,7 +49,7 @@ func NewMiniMap(l *world.Level) *MiniMap {
 		{Count: 10, Width: 23, Height: 23}, // Row 4: mana symbols
 	}
 
-	terrain, err := imageutil.LoadVariableRowSpriteSheet(rowSpecs, assets.MiniMapTerrSpr_png)
+	terrain, err := imageutil.LoadAssetVariableRowSpriteSheet(rowSpecs, assets.PathMiniMapTerrSpr)
 	if err != nil {
 		panic(fmt.Errorf("failed to load terrain sprite sheet: %w", err))
 	}
@@ -61,12 +61,12 @@ func NewMiniMap(l *world.Level) *MiniMap {
 		}
 	}
 
-	frameImg, err := imageutil.LoadImage(assets.MiniMapFrame_png)
+	frameImg, err := imageutil.LoadAssetImage(assets.PathMiniMapFrame)
 	if err != nil {
 		panic(err)
 	}
 
-	buttonsMap, err := imageutil.LoadMappedSprite(assets.MiniMapFrameSprite_png, assets.MiniMapFrameSprite_json)
+	buttonsMap, err := imageutil.LoadAssetMappedSprite(assets.PathMiniMapFrameSprite, assets.PathMiniMapFrameSpriteMap)
 	if err != nil {
 		panic(err)
 	}

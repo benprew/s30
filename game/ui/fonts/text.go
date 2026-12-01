@@ -10,10 +10,14 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
-var MtgFont = mkFont(assets.Magic_ttf)
-var MtgSymFont = mkFont(assets.MagicSym_ttf)
+var MtgFont = mkFont(assets.PathMagicTTF)
+var MtgSymFont = mkFont(assets.PathMagicSymTTF)
 
-func mkFont(fontBytes []byte) *text.GoTextFaceSource {
+func mkFont(assetPath string) *text.GoTextFaceSource {
+	fontBytes, err := assets.ReadFile(assetPath)
+	if err != nil {
+		panic(fmt.Errorf("failed to read font %q: %w", assetPath, err))
+	}
 	font, err := text.NewGoTextFaceSource(bytes.NewReader(fontBytes))
 	if err != nil {
 		panic(fmt.Errorf("failed to create font source: %w", err))

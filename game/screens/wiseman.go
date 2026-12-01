@@ -71,7 +71,7 @@ func (s *WisemanScreen) IsOverlay() bool { return false }
 //   6. Give you a card for the next duel.
 
 func NewWisemanScreen(city *domain.City, player *domain.Player, level *world.Level) *WisemanScreen {
-	bgImg, err := imageutil.LoadImage(assets.Wiseman_png)
+	bgImg, err := imageutil.LoadAssetImage(assets.PathWiseman)
 	if err != nil {
 		panic(fmt.Sprintf("Unable to load Wiseman.png: %s", err))
 	}
@@ -487,7 +487,7 @@ func (s *WisemanScreen) findRandomCity() *domain.City {
 // --- UI Setup ---
 
 func (s *WisemanScreen) setupButtons() {
-	btnSprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		panic(err)
 	}
@@ -750,7 +750,12 @@ func (s *WisemanScreen) giveBonusCard() {
 
 // LoadStories loads and parses story vignettes from the adventure text blocks.
 func LoadStories() []string {
-	content := string(assets.Advblocks_txt)
+	data, err := assets.ReadFile(assets.PathAdvblocksTXT)
+	if err != nil {
+		fmt.Printf("Error reading story blocks: %v\n", err)
+		return nil
+	}
+	content := string(data)
 	var stories []string
 
 	parts := strings.SplitSeq(content, "STARTBLOCK")

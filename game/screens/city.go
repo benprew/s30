@@ -173,11 +173,11 @@ func (c *CityScreen) drawCityName(screen *ebiten.Image) {
 // Make buttons for City screen
 // Iconb and Icons "b" stands for border
 func mkButtons(scale float64, city *domain.City, player *domain.Player) []*elements.Button {
-	Icons, err := imageutil.LoadSpriteSheet(12, 2, assets.Icons_png)
+	Icons, err := imageutil.LoadAssetSpriteSheet(12, 2, assets.PathIcons)
 	if err != nil {
 		panic(fmt.Errorf("failed to load icons sprite sheet: %w", err))
 	}
-	Iconb, err := imageutil.LoadSpriteSheet(8, 1, assets.Iconb_png)
+	Iconb, err := imageutil.LoadAssetSpriteSheet(8, 1, assets.PathIconb)
 	if err != nil {
 		panic(fmt.Errorf("failed to load iconb sprite sheet: %w", err))
 	}

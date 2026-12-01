@@ -47,7 +47,7 @@ var menuSquareImage *ebiten.Image
 
 func getMenuSquareImage() *ebiten.Image {
 	if menuSquareImage == nil {
-		img, err := imageutil.LoadImage(assets.MenuSquare_png)
+		img, err := imageutil.LoadAssetImage(assets.PathMenuSquare)
 		if err != nil {
 			panic(fmt.Sprintf("failed to load menu square image: %v", err))
 		}

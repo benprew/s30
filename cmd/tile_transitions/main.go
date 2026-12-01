@@ -108,13 +108,13 @@ func main() {
 	fmt.Printf("Loaded coastline map with %d sprites\n", len(game.cstMap.sprites))
 
 	// Load Assets
-	game.cstline1, err = imageutil.LoadSpriteSheet(4, 21, assets.Cstline_png)
+	game.cstline1, err = imageutil.LoadAssetSpriteSheet(4, 21, assets.PathCstline)
 	if err != nil {
 		fmt.Printf("Error loading Cstline1: %v\n", err)
 		return
 	}
 
-	game.cstline2, err = imageutil.LoadSpriteSheet(4, 14, assets.Cstline2_png)
+	game.cstline2, err = imageutil.LoadAssetSpriteSheet(4, 14, assets.PathCstline2)
 	if err != nil {
 		fmt.Printf("Error loading Cstline2: %v\n", err)
 		return

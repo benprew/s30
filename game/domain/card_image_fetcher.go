@@ -43,7 +43,11 @@ func CardImageCacheStats() (cards, labeledPlaceholders int) {
 
 func blankCard() *ebiten.Image {
 	blankCardOnce.Do(func() {
-		img, _, err := image.Decode(bytes.NewReader(assets.CardBlank_png))
+		data, err := assets.ReadFile(assets.PathCardBlank)
+		if err != nil {
+			panic(fmt.Sprintf("failed to read blank card: %v", err))
+		}
+		img, _, err := image.Decode(bytes.NewReader(data))
 		if err != nil {
 			panic(fmt.Sprintf("failed to decode blank card: %v", err))
 		}

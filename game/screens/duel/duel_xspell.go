@@ -72,7 +72,7 @@ func (s *DuelScreen) enterXChoosingMode(actions []interactive.ActionOption) {
 	s.xCurrentValue = s.xMaxValue
 	s.xTyping = false
 
-	btnSprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		logging.Printf(logging.Duel, "Error loading X choice button sprites: %v\n", err)
 		return

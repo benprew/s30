@@ -361,7 +361,7 @@ func (s *DungeonScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
 }
 
 func loadDungeonBackground() *ebiten.Image {
-	background, err := imageutil.LoadImage(assets.DungeonBackground_png)
+	background, err := imageutil.LoadAssetImage(assets.PathDungeonBackground)
 	if err != nil {
 		panic(fmt.Sprintf("dungeon background load: %v", err))
 	}
@@ -650,42 +650,42 @@ func rewardDescriptionText(r *domain.DungeonReward) string {
 
 // loadDungeonSheet returns the dungeon's 12-column interior sprite sheet.
 func loadDungeonSheet(d *domain.Dungeon) [][]*ebiten.Image {
-	bytes := dungeonSheetBytesFor(d)
+	sheetPath := dungeonSheetPathFor(d)
 	rows := dungeonSheetRowsFor(d)
-	sheet, err := imageutil.LoadSpriteSheet(dungeonSheetCols, rows, bytes)
+	sheet, err := imageutil.LoadAssetSpriteSheet(dungeonSheetCols, rows, sheetPath)
 	if err != nil {
 		panic(fmt.Sprintf("dungeon sheet load: %v", err))
 	}
 	return sheet
 }
 
-func dungeonSheetBytesFor(d *domain.Dungeon) []byte {
+func dungeonSheetPathFor(d *domain.Dungeon) string {
 	switch d.Theme {
 	case domain.DungeonThemeTwo:
-		return assets.Dungeon2_png
+		return assets.PathDungeon2
 	case domain.DungeonThemeThree:
-		return assets.Dungeon3_png
+		return assets.PathDungeon3
 	case domain.DungeonThemeCastle:
-		return castleDungeonSheetBytesFor(d.Color)
+		return castleDungeonSheetPathFor(d.Color)
 	default:
-		return assets.Dungeon1_png
+		return assets.PathDungeon1
 	}
 }
 
-func castleDungeonSheetBytesFor(c domain.ColorMask) []byte {
+func castleDungeonSheetPathFor(c domain.ColorMask) string {
 	switch c {
 	case domain.ColorWhite:
-		return assets.DungeonW_png
+		return assets.PathDungeonW
 	case domain.ColorBlue:
-		return assets.DungeonU_png
+		return assets.PathDungeonU
 	case domain.ColorBlack:
-		return assets.DungeonB_png
+		return assets.PathDungeonB
 	case domain.ColorRed:
-		return assets.DungeonR_png
+		return assets.PathDungeonR
 	case domain.ColorGreen:
-		return assets.DungeonG_png
+		return assets.PathDungeonG
 	default:
-		return assets.DungeonW_png
+		return assets.PathDungeonW
 	}
 }
 
@@ -703,7 +703,7 @@ func makeColorTile(c color.Color, size int) *ebiten.Image {
 }
 
 func makeOverlayButtons(takeText, leaveText string) []*elements.Button {
-	btnSprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		panic(err)
 	}
@@ -730,7 +730,7 @@ func makeOverlayButtons(takeText, leaveText string) []*elements.Button {
 // makeOverlayButton builds a single overlay button horizontally centered on
 // centerX.
 func makeOverlayButton(label, id string, centerX int) *elements.Button {
-	btnSprites, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	btnSprites, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		panic(err)
 	}

@@ -6,7 +6,6 @@ import (
 
 	"github.com/benprew/s30/assets"
 	"github.com/benprew/s30/game/domain"
-	"github.com/benprew/s30/game/ui/imageutil"
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
@@ -101,7 +100,7 @@ func TestConnectCityBFS(t *testing.T) {
 			level := createTestLevel(5, 5) // Use a 5x5 grid for these tests
 			level.Tile(image.Point{1, 1}).City = &domain.City{}
 
-			roads, _ := imageutil.LoadSpriteSheet(6, 2, assets.Roads_png)
+			roads, _ := loadWorldSheet(6, 2, assets.PathRoads)
 			// Store roads and info in the level struct
 			level.roadSprites = roads
 			// Define the mapping from sprite sheet index to compass direction exit point.

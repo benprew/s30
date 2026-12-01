@@ -1,7 +1,6 @@
 package screens
 
 import (
-	"bytes"
 	"image"
 	"testing"
 
@@ -12,16 +11,16 @@ import (
 func TestDungeonSheetSelectionUsesOrdinaryThemes(t *testing.T) {
 	tests := []struct {
 		theme domain.DungeonTheme
-		want  []byte
+		want  string
 	}{
-		{domain.DungeonThemeOne, assets.Dungeon1_png},
-		{domain.DungeonThemeTwo, assets.Dungeon2_png},
-		{domain.DungeonThemeThree, assets.Dungeon3_png},
+		{domain.DungeonThemeOne, assets.PathDungeon1},
+		{domain.DungeonThemeTwo, assets.PathDungeon2},
+		{domain.DungeonThemeThree, assets.PathDungeon3},
 	}
 	for _, tc := range tests {
 		dungeon := &domain.Dungeon{Color: domain.ColorRed, Theme: tc.theme}
-		if got := dungeonSheetBytesFor(dungeon); !bytes.Equal(got, tc.want) {
-			t.Errorf("theme %d selected the wrong sheet", tc.theme)
+		if got := dungeonSheetPathFor(dungeon); got != tc.want {
+			t.Errorf("theme %d selected %q, want %q", tc.theme, got, tc.want)
 		}
 		if got := dungeonSheetRowsFor(dungeon); got != 4 {
 			t.Errorf("theme %d has %d rows, want 4", tc.theme, got)
@@ -38,8 +37,8 @@ func TestDungeonBackgroundUsesLogicalScreenSize(t *testing.T) {
 
 func TestDungeonSheetSelectionUsesColorOnlyForCastles(t *testing.T) {
 	dungeon := &domain.Dungeon{Color: domain.ColorBlue, Theme: domain.DungeonThemeCastle}
-	if got := dungeonSheetBytesFor(dungeon); !bytes.Equal(got, assets.DungeonU_png) {
-		t.Fatal("blue castle did not select the blue dungeon sheet")
+	if got := dungeonSheetPathFor(dungeon); got != assets.PathDungeonU {
+		t.Fatalf("blue castle selected %q, want %q", got, assets.PathDungeonU)
 	}
 	if got := dungeonSheetRowsFor(dungeon); got != 5 {
 		t.Fatalf("castle sheet has %d rows, want 5", got)

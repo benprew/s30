@@ -9,7 +9,6 @@ import (
 
 	"github.com/benprew/s30/assets"
 	"github.com/benprew/s30/game/timing"
-	"github.com/benprew/s30/game/ui/imageutil"
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
@@ -46,7 +45,7 @@ func randomEncounterType(rng *rand.Rand) EncounterType {
 
 func (l *Level) LoadRandomEncounterSprites() error {
 	// 5 cols, 2 rows. Row 0 is object, Row 1 is shadow.
-	sprites, err := imageutil.LoadSpriteSheet(EncounterSpriteCols, EncounterSpriteRows, assets.RandomEncounters_png)
+	sprites, err := loadWorldSheet(EncounterSpriteCols, EncounterSpriteRows, assets.PathRandomEncounters)
 	if err != nil {
 		return fmt.Errorf("failed to load random encounter sprites: %w", err)
 	}

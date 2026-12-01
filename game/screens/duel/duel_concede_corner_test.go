@@ -15,7 +15,7 @@ import (
 func TestConcedeButtonClearsTheGameMenuSquare(t *testing.T) {
 	const W = 1024
 
-	sheet, err := imageutil.LoadSpriteSheet(3, 1, assets.Tradbut1_png)
+	sheet, err := imageutil.LoadAssetSpriteSheet(3, 1, assets.PathTradbut1)
 	if err != nil {
 		t.Fatalf("sprite sheet: %v", err)
 	}

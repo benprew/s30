@@ -18,9 +18,9 @@ const deckTabWidth = 136
 
 func loadDeckTabImages() ([domain.MaxPlayerDecks]*ebiten.Image, error) {
 	var images [domain.MaxPlayerDecks]*ebiten.Image
-	art := [domain.MaxPlayerDecks][]byte{assets.EditDeckBtn1_png, assets.EditDeckBtn2_png, assets.EditDeckBtn3_png}
-	for slot, data := range art {
-		img, err := imageutil.LoadImage(data)
+	artPaths := [domain.MaxPlayerDecks]string{assets.PathEditDeckBtn1, assets.PathEditDeckBtn2, assets.PathEditDeckBtn3}
+	for slot, assetPath := range artPaths {
+		img, err := imageutil.LoadAssetImage(assetPath)
 		if err != nil {
 			return images, fmt.Errorf("load deck button %d: %w", slot+1, err)
 		}

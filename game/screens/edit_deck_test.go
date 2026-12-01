@@ -22,7 +22,11 @@ func TestLoadEditDeckBackgroundUsesBlueManaTerrain(t *testing.T) {
 		t.Fatalf("background bounds = %v, want %v", got, want)
 	}
 
-	source, _, err := image.Decode(bytes.NewReader(assets.EditDeckTerrain_png))
+	terrainData, err := assets.ReadFile(assets.PathEditDeckTerrain)
+	if err != nil {
+		t.Fatalf("read blue mana terrain: %v", err)
+	}
+	source, _, err := image.Decode(bytes.NewReader(terrainData))
 	if err != nil {
 		t.Fatalf("decode blue mana terrain: %v", err)
 	}
