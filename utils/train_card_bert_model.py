@@ -1,6 +1,13 @@
+"""Hybrid DistilBERT + mechanics + Scryfall playability card tier ranker."""
+
+from __future__ import annotations
+
 import argparse
+import gzip
 import json
+import math
 import os
+import pickle
 import re
 import tomllib
 from pathlib import Path
@@ -8,44 +15,64 @@ from typing import Any
 
 import numpy as np
 import torch
-import torch.nn as nn
 from scipy.stats import kendalltau, spearmanr
-from sklearn.model_selection import train_test_split
-from torch.utils.data import DataLoader, Dataset
+from sklearn.decomposition import PCA
+from sklearn.ensemble import ExtraTreesRegressor, GradientBoostingRegressor
+from sklearn.model_selection import StratifiedKFold
+from sklearn.preprocessing import StandardScaler
 from transformers import AutoModel, AutoTokenizer
 
 try:
-    from utils.train_card_classifier import (
-        TIER_ORDER,
-        TIER_SCORES,
-        extract_parsed_mechanics,
-        parse_mana_cost,
-        score_card,
-    )
+    from utils.train_card_classifier import TIER_ORDER, TIER_SCORES
 except ImportError:
-    from train_card_classifier import (  # type: ignore[no-redef]
-        TIER_ORDER,
-        TIER_SCORES,
-        extract_parsed_mechanics,
-        parse_mana_cost,
-        score_card,
-    )
+    from train_card_classifier import TIER_ORDER, TIER_SCORES  # type: ignore[no-redef]
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 DEFAULT_TIERS_PATH = ASSETS / "configs" / "card_tiers.toml"
 DEFAULT_SCRYFALL_PATH = ASSETS / "card_info" / "scryfall_cards.json"
-DEFAULT_PARSED_PATH = ASSETS / "card_info" / "parsed_cards.json"
 DEFAULT_OUTPUT_DIR = "./mtg-ranker"
-
 DEFAULT_MODEL_NAME = "distilbert-base-uncased"
 MAX_LENGTH = 128
-BATCH_SIZE = 16
-EPOCHS = 25
-LR = 2e-5
-NUM_COLOR_GROUPS = 6
+PCA_COMPONENTS = 32
 
-COLOR_TO_IDX = {"W": 0, "U": 1, "B": 2, "R": 3, "G": 4}
-COLORLESS_IDX = 5
+# Set types that indicate constructed or eternal staple reprints.
+ETERNAL_REPRINT_TYPES: set[str] = {
+    "masters",
+    "commander",
+    "draft_innovation",
+    "box",
+    "spellbook",
+    "from_the_vault",
+    "masterpiece",
+}
+
+# Target proportions for newly tiered expansion pools (keeps Tier S rare).
+EXPANSION_TIER_PROPORTIONS: dict[str, float] = {
+    "s": 0.012,
+    "a": 0.060,
+    "b": 0.115,
+    "c": 0.213,
+    "d": 0.310,
+    "f": 0.290,
+}
+
+WORD_NUMBERS: dict[str, float] = {
+    "a": 1.0,
+    "one": 1.0,
+    "two": 2.0,
+    "three": 3.0,
+    "four": 4.0,
+    "five": 5.0,
+    "seven": 7.0,
+    "x": 3.0,
+}
+
+RARITY_RANK: dict[str, int] = {
+    "common": 0,
+    "uncommon": 1,
+    "rare": 2,
+    "mythic": 3,
+}
 
 device = torch.device(
     "cuda"
@@ -57,17 +84,14 @@ device = torch.device(
 
 
 def load_card_tiers(path: Path | str) -> dict[str, str]:
-    with open(path, "rb") as f:
-        tiers = tomllib.load(f)
+    """Load card name to tier mappings from card_tiers.toml."""
+    with open(path, "rb") as fh:
+        tiers = tomllib.load(fh)
     name_to_tier: dict[str, str] = {}
     for tier_name in TIER_ORDER:
         for card_name in tiers.get(tier_name, []):
             name_to_tier[card_name] = tier_name
     return name_to_tier
-
-
-def score_to_tier_name(score: float) -> str:
-    return min(TIER_ORDER, key=lambda t: abs(TIER_SCORES[t] - score))
 
 
 def tier_index(tier_name: str) -> int:
@@ -77,707 +101,719 @@ def tier_index(tier_name: str) -> int:
         return len(TIER_ORDER) - 1
 
 
-def card_color_groups(card: dict) -> list[int]:
-    ci = card.get("ColorIdentity") or []
-    if not ci:
-        return [COLORLESS_IDX]
-    return [COLOR_TO_IDX[c] for c in ci if c in COLOR_TO_IDX]
-
-
-def card_to_text(card: dict) -> str:
+def card_to_text(card: dict[str, Any]) -> str:
+    """Build text input without CardName so the encoder cannot memorize names."""
     parts = [
-        f"Name: {card['CardName']}",
-        f"Cost: {card['ManaCost'] or 'None'}",
-        f"Type: {card['TypeLine']}",
+        f"Cost: {card.get('ManaCost') or 'None'}",
+        f"Type: {card.get('TypeLine') or ''}",
     ]
-    if card.get("Text"):
-        parts.append(f"Text: {card['Text']}")
     if card.get("Power") is not None:
         parts.append(f"P/T: {card['Power']}/{card['Toughness']}")
     if card.get("Keywords"):
         parts.append(f"Keywords: {', '.join(card['Keywords'])}")
+    if card.get("Text"):
+        name = str(card.get("CardName") or "")
+        text = (
+            str(card["Text"]).replace(name, "CARDNAME") if name else str(card["Text"])
+        )
+        parts.append(f"Text: {text}")
     return " | ".join(parts)
 
 
-def extract_card_features(
-    card: dict,
-    parsed_abilities: list[dict] | None = None,
-) -> np.ndarray:
-    mana = parse_mana_cost(card.get("ManaCost") or "")
-    cmc = float(mana["cmc"])
-    generic = float(mana["generic"])
-    colored = float(mana["colored"])
-    num_colors = float(mana["num_colors"])
-    has_x = float(mana["has_x"])
+def parse_mana_cost_stats(mana_cost: str) -> tuple[float, float, float, float]:
+    """Return (cmc, colored_pips, distinct_colors, has_x) for a mana cost string."""
+    if not mana_cost:
+        return 0.0, 0.0, 0.0, 0.0
+    generic = 0.0
+    colored = 0.0
+    has_x = 0.0
+    colors: set[str] = set()
+    for sym in re.findall(r"\{([^}]+)\}", mana_cost):
+        if sym == "X":
+            has_x = 1.0
+        elif sym.isdigit():
+            generic += float(sym)
+        elif sym in ("W", "U", "B", "R", "G"):
+            colored += 1.0
+            colors.add(sym)
+    return generic + colored, colored, float(len(colors)), has_x
 
-    mana_str = card.get("ManaCost") or ""
-    pip_w = float("{W}" in mana_str)
-    pip_u = float("{U}" in mana_str)
-    pip_b = float("{B}" in mana_str)
-    pip_r = float("{R}" in mana_str)
-    pip_g = float("{G}" in mana_str)
 
+def extract_mechanics_features(card: dict[str, Any]) -> list[float]:
+    """Extract regex-based MTG mechanics features directly from card text and stats."""
+    cmc, colored, num_colors, has_x = parse_mana_cost_stats(card.get("ManaCost") or "")
     tl = (card.get("TypeLine") or "").lower()
+    txt = (card.get("Text") or "").lower()
+    kws = {k.lower() for k in (card.get("Keywords") or [])}
+
     is_creature = float("creature" in tl or "summon" in tl)
     is_land = float("land" in tl)
     is_instant = float("instant" in tl)
     is_sorcery = float("sorcery" in tl)
-    is_enchantment = float("enchantment" in tl)
+    is_enchant = float("enchantment" in tl)
     is_artifact = float("artifact" in tl)
 
-    p_str = card.get("Power")
-    t_str = card.get("Toughness")
-    p = float(p_str) if p_str and p_str.isdigit() else 0.0
-    t = float(t_str) if t_str and t_str.isdigit() else 0.0
-
-    pm = extract_parsed_mechanics(parsed_abilities) if parsed_abilities else None
-    if pm and pm["etb_counters"]:
-        p += pm["etb_counters"] * pm["counter_power"]
-        t += pm["etb_counters"] * pm["counter_toughness"]
-
-    total_pt = p + t
+    p_str = str(card.get("Power") or "")
+    t_str = str(card.get("Toughness") or "")
+    p = float(p_str) if p_str.isdigit() else 0.0
+    t = float(t_str) if t_str.isdigit() else 0.0
     eff_cmc = max(cmc, 1.0)
-    pt_ratio = total_pt / eff_cmc if is_creature else 0.0
-    p_ratio = p / eff_cmc if is_creature else 0.0
 
-    kws = set(card.get("Keywords") or [])
-    text_lower = (card.get("Text") or "").lower()
-    kw_flying = float("Flying" in kws or "flying" in text_lower)
-    kw_first_strike = float("First strike" in kws or "first strike" in text_lower)
-    kw_trample = float("Trample" in kws or "trample" in text_lower)
-    kw_haste = float("Haste" in kws or "haste" in text_lower)
-    kw_vigilance = float("Vigilance" in kws or "vigilance" in text_lower)
-    kw_protection = float(
-        "Protection" in kws
-        or bool(re.search(r"protection from|hexproof|shroud", text_lower))
-    )
-    kw_defender = float("Defender" in kws or "defender" in text_lower or "wall" in tl)
-    kw_regenerate = float(bool(re.search(r"regenerate", text_lower)))
+    draw_amt = 0.0
+    if "draw a card" in txt:
+        draw_amt = 1.0
+    else:
+        draw_m = re.search(r"draw (\w+) cards?", txt)
+        if draw_m:
+            word = draw_m.group(1)
+            draw_amt = float(word) if word.isdigit() else WORD_NUMBERS.get(word, 2.0)
+        elif "look at the top" in txt and "into your hand" in txt:
+            draw_amt = 1.5
 
-    has_destroy = float(
-        pm["has_destroy"] if pm else bool(re.search(r"destroy target", text_lower))
-    )
-    has_exile = float(
-        pm["has_exile"] if pm else bool(re.search(r"exile target", text_lower))
-    )
-    has_board_wipe = float(
-        pm["has_board_wipe"] if pm else bool(re.search(r"destroy all", text_lower))
-    )
-    has_counter = float(
-        pm["has_counter"]
-        if pm
-        else bool(re.search(r"counter target spell", text_lower))
-    )
-    cards_drawn = float(
-        pm["draw_amount"]
-        if pm
-        else (3.0 if "ancestral" in card["CardName"].lower() else 0.0)
-    )
-    has_tutor = float(
-        pm["has_tutor"] if pm else bool(re.search(r"search.*library", text_lower))
-    )
-    has_discard = float(
-        pm["has_discard"] if pm else bool(re.search(r"discard", text_lower))
-    )
-    has_mana_ability = float(
-        pm["has_mana_ability"]
-        if pm
-        else bool(re.search(r"add \{|add .* mana", text_lower))
-    )
-    damage_amount = float(pm["damage_amount"] if pm else 0.0)
-    extra_turn = float(bool(re.search(r"extra turn", text_lower)))
-    prevents_death = float(
-        bool(re.search(r"can't lose the game|life total.*less than", text_lower))
-    )
-    doesnt_untap = float(
-        pm["doesnt_untap"] if pm else bool(re.search(r"doesn't untap", text_lower))
-    )
-    vintage_restricted = float(card.get("VintageRestricted", False))
+    dmg_amt = 0.0
+    dmg_m = re.search(r"deals? (\w+) damage", txt)
+    if dmg_m:
+        word = dmg_m.group(1)
+        dmg_amt = float(word) if word.isdigit() else (4.0 if word == "x" else 0.0)
 
-    heuristic = score_card(card, parsed_abilities)
-    h_impact = heuristic["impact"] / 10.0
-    h_efficiency = heuristic["efficiency"] / 10.0
-    h_reliability = heuristic["reliability"] / 10.0
-    h_quadrant = heuristic["quadrant_bonus"] / 4.0
-    h_score = heuristic["score"] / 100.0
+    adds_multi_mana = float(
+        bool(
+            re.search(r"add \{[cwubrg]\}\{[cwubrg]\}|add three mana|add two mana", txt)
+        )
+    )
+    adds_mana = float(bool(re.search(r"add \{|add one mana", txt)))
+    fast_mana = float((adds_mana or adds_multi_mana) and cmc <= 2 and not is_land)
+    multi_mana_land = float(is_land and adds_multi_mana)
+    dual_land = float(
+        is_land and len(re.findall(r"plains|island|swamp|mountain|forest", tl)) >= 2
+    )
+    land_destroy = float(bool(re.search(r"destroy target (nonbasic )?land", txt)))
+    tutor = float(
+        bool(re.search(r"search your library for a", txt)) and "basic land" not in txt
+    )
+    ramp = float(bool(re.search(r"search your library for a basic land", txt)))
+    reanimate = float(
+        bool(
+            re.search(
+                r"(put|return) target creature card from .* graveyard "
+                r"(onto|to) the battlefield",
+                txt,
+            )
+        )
+    )
+    removal = float(
+        bool(re.search(r"destroy target|exile target|sacrifices a creature", txt))
+    )
+    board_wipe = float(bool(re.search(r"destroy all|exile all", txt)))
+    counterspell = float(bool(re.search(r"counter target", txt)))
+    extra_turn = float("extra turn" in txt)
+    discard_opp = float(bool(re.search(r"target (player|opponent) discards", txt)))
+    repeatable_engine = float(bool(re.search(r": ", txt)) and not is_land)
+    buyback = float("buyback" in kws or "buyback" in txt)
+    shadow = float("shadow" in kws or "shadow" in txt)
+    flanking = float("flanking" in kws or "flanking" in txt)
+    flying = float("flying" in kws or "flying" in txt)
+    haste = float("haste" in kws or "haste" in txt)
+    protection = float("protection" in txt)
+    etb = float("when" in txt and "enters" in txt)
 
-    features = [
+    return [
         cmc,
-        generic,
         colored,
         num_colors,
         has_x,
-        pip_w,
-        pip_u,
-        pip_b,
-        pip_r,
-        pip_g,
         is_creature,
         is_land,
         is_instant,
         is_sorcery,
-        is_enchantment,
+        is_enchant,
         is_artifact,
         p,
         t,
-        total_pt,
-        pt_ratio,
-        p_ratio,
-        kw_flying,
-        kw_first_strike,
-        kw_trample,
-        kw_haste,
-        kw_vigilance,
-        kw_protection,
-        kw_defender,
-        kw_regenerate,
-        has_destroy,
-        has_exile,
-        has_board_wipe,
-        has_counter,
-        cards_drawn,
-        has_tutor,
-        has_discard,
-        has_mana_ability,
-        damage_amount,
+        (p + t) / eff_cmc if is_creature else 0.0,
+        draw_amt,
+        draw_amt / eff_cmc,
+        dmg_amt,
+        dmg_amt / eff_cmc,
+        adds_mana,
+        adds_multi_mana,
+        fast_mana,
+        multi_mana_land,
+        dual_land,
+        land_destroy,
+        tutor,
+        tutor / eff_cmc,
+        ramp,
+        reanimate,
+        removal,
+        removal / eff_cmc,
+        board_wipe,
+        counterspell,
         extra_turn,
-        prevents_death,
-        doesnt_untap,
-        vintage_restricted,
-        h_impact,
-        h_efficiency,
-        h_reliability,
-        h_quadrant,
-        h_score,
+        discard_opp,
+        repeatable_engine,
+        buyback,
+        shadow,
+        flanking,
+        flying,
+        haste,
+        protection,
+        etb,
+        float(card.get("VintageRestricted", False)),
     ]
-    return np.array(features, dtype=np.float32)
 
 
-def load_dataset_records(
-    scryfall_path: Path | str,
-    tiers_path: Path | str,
-    parsed_path: Path | str,
-) -> tuple[list[dict], list[dict], dict[int, list[dict]]]:
-    with open(scryfall_path) as f:
-        all_cards = json.load(f)
+def load_bulk_playability_meta(
+    bulk_path: Path | str,
+    target_names: set[str],
+) -> dict[str, dict[str, Any]]:
+    """Aggregate universal playability metadata from a Scryfall bulk archive."""
+    meta: dict[str, dict[str, Any]] = {}
+    path_str = str(bulk_path)
+    opener = gzip.open if path_str.lower().endswith(".gz") else open
 
-    parsed_map: dict[str, list[dict]] = {}
-    if Path(parsed_path).exists():
-        with open(parsed_path) as f:
-            parsed_data = json.load(f)
-            parsed_map = {c["card_name"]: c["abilities"] for c in parsed_data}
-
-    name_to_tier = load_card_tiers(tiers_path)
-
-    color_groups: dict[int, list[dict]] = {i: [] for i in range(NUM_COLOR_GROUPS)}
-    for card in all_cards:
-        for gid in card_color_groups(card):
-            color_groups[gid].append(card)
-
-    labeled_records: list[dict] = []
-    all_records: list[dict] = []
-    seen: set[str] = set()
-
-    for card in all_cards:
-        name = card["CardName"]
-        if name in seen:
-            continue
-        if "Basic Land" in card.get("TypeLine", ""):
-            continue
-        seen.add(name)
-
-        parsed_ab = parsed_map.get(name)
-        feat_vec = extract_card_features(card, parsed_ab)
-        tier_label = name_to_tier.get(name, "")
-        score_val = TIER_SCORES.get(tier_label, -1.0)
-
-        record = {
-            "name": name,
-            "card": card,
-            "text": card_to_text(card),
-            "features": feat_vec,
-            "color_groups": card_color_groups(card),
-            "tier_label": tier_label,
-            "score": score_val / 100.0 if score_val >= 0 else None,
-        }
-        all_records.append(record)
-        if tier_label and score_val >= 0:
-            labeled_records.append(record)
-
-    print(f"Loaded {len(all_records)} unique non-basic cards.")
-    fn = Path(tiers_path).name
-    print(f"  -> {len(labeled_records)} cards matched ground truth in {fn}")
-    for gid in range(NUM_COLOR_GROUPS):
-        label = list(COLOR_TO_IDX.keys())[gid] if gid < 5 else "Colorless"
-        print(f"  Color group {label}: {len(color_groups[gid])} cards")
-
-    return labeled_records, all_records, color_groups
-
-
-def build_color_pool_cache(
-    color_groups: dict[int, list[dict]],
-    tokenizer: Any,
-    encoder: nn.Module,
-    max_length: int,
-) -> dict[int, torch.Tensor]:
-    encoder.eval()
-    cache = {}
-    with torch.no_grad():
-        for gid, cards in color_groups.items():
-            if not cards:
+    with opener(path_str, "rt", encoding="utf-8") as fh:
+        for line in fh:
+            if not line.strip():
                 continue
-            texts = [card_to_text(c) for c in cards]
-            all_embs = []
-            chunk = 16
-            for start in range(0, len(texts), chunk):
-                enc = tokenizer(
-                    texts[start : start + chunk],
-                    truncation=True,
-                    padding="max_length",
-                    max_length=max_length,
-                    return_tensors="pt",
-                )
-                input_ids = enc["input_ids"].to(device)
-                attention_mask = enc["attention_mask"].to(device)
+            raw = json.loads(line)
+            if raw.get("lang", "en") != "en":
+                continue
+            name = str(raw.get("name", ""))
+            if name not in target_names:
+                continue
 
-                out = encoder(input_ids=input_ids, attention_mask=attention_mask)
-                if hasattr(out, "last_hidden_state"):
-                    emb = out.last_hidden_state[:, 0, :].cpu()
-                else:
-                    emb = out[0][:, 0, :].cpu()
-                all_embs.append(emb)
+            entry = meta.setdefault(
+                name,
+                {
+                    "eternal_reprints": set(),
+                    "all_reprints": set(),
+                    "min_price": None,
+                    "max_price": None,
+                    "edhrec_rank": None,
+                    "penny_rank": None,
+                    "banned_count": 0,
+                    "restricted_count": 0,
+                    "reserved": False,
+                    "rarity_max": 0,
+                },
+            )
+            set_code = str(raw.get("set", "")).lower()
+            set_type = str(raw.get("set_type", "")).lower()
+            if set_code:
+                entry["all_reprints"].add(set_code)
+                if set_type in ETERNAL_REPRINT_TYPES:
+                    entry["eternal_reprints"].add(set_code)
 
-            label = list(COLOR_TO_IDX.keys())[gid] if gid < 5 else "Colorless"
-            print(f"  Cached color pool {label} ({len(cards)} cards)")
-            cache[gid] = torch.cat(all_embs, dim=0).mean(dim=0)
-    return cache
+            if raw.get("reserved"):
+                entry["reserved"] = True
+            if raw.get("edhrec_rank") is not None:
+                cur = entry["edhrec_rank"]
+                rank = int(raw["edhrec_rank"])
+                entry["edhrec_rank"] = rank if cur is None else min(cur, rank)
+            if raw.get("penny_rank") is not None:
+                cur = entry["penny_rank"]
+                rank = int(raw["penny_rank"])
+                entry["penny_rank"] = rank if cur is None else min(cur, rank)
 
+            prices = raw.get("prices") or {}
+            price_str = prices.get("usd") or prices.get("eur")
+            if price_str:
+                try:
+                    price = float(price_str)
+                    if price > 0:
+                        cur_min = entry["min_price"]
+                        cur_max = entry["max_price"]
+                        entry["min_price"] = (
+                            price if cur_min is None else min(cur_min, price)
+                        )
+                        entry["max_price"] = (
+                            price if cur_max is None else max(cur_max, price)
+                        )
+                except ValueError:
+                    pass
 
-class MTGDataset(Dataset):
-    def __init__(
-        self,
-        records: list[dict],
-        tokenizer: Any,
-        color_pool_cache: dict[int, torch.Tensor],
-        max_length: int,
-    ):
-        self.records = records
-        self.tokenizer = tokenizer
-        self.cache = color_pool_cache
-        self.max_length = max_length
+            rar_val = RARITY_RANK.get(str(raw.get("rarity", "")).lower(), 0)
+            entry["rarity_max"] = max(entry["rarity_max"], rar_val)
 
-    def __len__(self) -> int:
-        return len(self.records)
+            legalities = raw.get("legalities") or {}
+            banned = sum(
+                1
+                for fmt in ("legacy", "vintage", "commander", "premodern", "pauper")
+                if legalities.get(fmt) == "banned"
+            )
+            restricted = int(legalities.get("vintage") == "restricted")
+            entry["banned_count"] = max(entry["banned_count"], banned)
+            entry["restricted_count"] = max(entry["restricted_count"], restricted)
 
-    def __getitem__(self, index: int) -> dict[str, torch.Tensor]:
-        rec = self.records[index]
-        enc = self.tokenizer(
-            rec["text"],
-            truncation=True,
-            padding="max_length",
-            max_length=self.max_length,
-            return_tensors="pt",
-        )
-        pool_embs = [self.cache[gid] for gid in rec["color_groups"]]
-        pool_emb = torch.stack(pool_embs).mean(dim=0)
-        label = rec["score"] if rec["score"] is not None else 0.0
-
-        return {
-            "input_ids": enc["input_ids"].squeeze(0),
-            "attention_mask": enc["attention_mask"].squeeze(0),
-            "pool_emb": pool_emb,
-            "features": torch.tensor(rec["features"], dtype=torch.float32),
-            "label": torch.tensor(label, dtype=torch.float32),
-        }
-
-
-class CardRanker(nn.Module):
-    def __init__(self, model_name: str, num_features: int):
-        super().__init__()
-        self.encoder = AutoModel.from_pretrained(model_name)
-        hidden = self.encoder.config.hidden_size
-
-        self.tab_proj = nn.Sequential(
-            nn.Linear(num_features, 64),
-            nn.LayerNorm(64),
-            nn.GELU(),
-            nn.Dropout(0.1),
-        )
-
-        fusion_dim = hidden * 2 + 64
-        self.head = nn.Sequential(
-            nn.Linear(fusion_dim, 256),
-            nn.LayerNorm(256),
-            nn.GELU(),
-            nn.Dropout(0.15),
-            nn.Linear(256, 64),
-            nn.GELU(),
-            nn.Dropout(0.1),
-            nn.Linear(64, 1),
-            nn.Sigmoid(),
-        )
-
-    def forward(
-        self,
-        input_ids: torch.Tensor,
-        attention_mask: torch.Tensor,
-        pool_emb: torch.Tensor,
-        features: torch.Tensor,
-    ) -> torch.Tensor:
-        out = self.encoder(input_ids=input_ids, attention_mask=attention_mask)
-        if hasattr(out, "last_hidden_state"):
-            card_emb = out.last_hidden_state[:, 0, :]
-        else:
-            card_emb = out[0][:, 0, :]
-
-        tab_emb = self.tab_proj(features)
-        combined = torch.cat([card_emb, pool_emb, tab_emb], dim=-1)
-        return self.head(combined).squeeze(-1)
+    return meta
 
 
-def pairwise_ranking_loss(
-    preds: torch.Tensor, labels: torch.Tensor, margin: float = 0.05
-) -> torch.Tensor:
-    n = preds.size(0)
-    if n < 2:
-        return torch.tensor(0.0, device=preds.device)
+def extract_playability_features(
+    card: dict[str, Any],
+    meta: dict[str, Any] | None,
+) -> list[float]:
+    """Convert Scryfall playability metadata or card fallbacks into features."""
+    if meta is None:
+        price = 0.1
+        if card.get("PriceUSD"):
+            try:
+                price = max(float(card["PriceUSD"]), 0.01)
+            except ValueError:
+                price = 0.1
+        reprints = min(len(card.get("Artworks") or []), 8)
+        rar_val = RARITY_RANK.get(str(card.get("Rarity", "")).lower(), 0)
+        restricted = float(card.get("VintageRestricted", False))
+        return [
+            0.0,
+            math.log1p(reprints),
+            0.0,
+            0.0,
+            0.0,
+            math.log1p(price),
+            math.log1p(price),
+            0.0,
+            restricted,
+            0.0,
+            float(rar_val),
+        ]
 
-    diff_labels = labels.unsqueeze(0) - labels.unsqueeze(1)
-    diff_preds = preds.unsqueeze(0) - preds.unsqueeze(1)
+    eternal_rep = min(len(meta["eternal_reprints"]), 12)
+    all_rep = min(len(meta["all_reprints"]), 8)
+    edh = meta["edhrec_rank"]
+    edh_signal = max(0.0, 11.0 - math.log(edh + 1.0)) if edh is not None else 0.0
+    penny = meta["penny_rank"]
+    is_penny_legal = float(penny is not None)
+    penny_unplayed = float(penny is not None and penny > 3000)
+    min_p = float(meta["min_price"] or 0.1)
+    max_p = float(meta["max_price"] or 0.1)
+    return [
+        math.log1p(eternal_rep),
+        math.log1p(all_rep),
+        edh_signal,
+        is_penny_legal,
+        penny_unplayed,
+        math.log1p(min_p),
+        math.log1p(max_p),
+        float(meta["banned_count"]),
+        float(meta["restricted_count"]),
+        float(meta["reserved"]),
+        float(meta["rarity_max"]),
+    ]
 
-    mask = torch.abs(diff_labels) > 0.04
-    if not mask.any():
-        return torch.tensor(0.0, device=preds.device)
 
-    target_sign = torch.sign(diff_labels[mask])
-    pred_delta = diff_preds[mask]
+def compute_frozen_embeddings(
+    cards: list[dict[str, Any]],
+    model_name: str,
+) -> np.ndarray:
+    """Compute frozen mean-pooled DistilBERT embeddings without card names."""
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    assert tokenizer is not None
+    encoder = AutoModel.from_pretrained(model_name).to(device)
+    encoder.eval()
 
-    loss = torch.relu(margin - target_sign * pred_delta)
-    return loss.mean()
-
-
-def evaluate_model(
-    model: nn.Module,
-    loader: DataLoader,
-    records: list[dict],
-) -> dict[str, float]:
-    model.eval()
-    all_preds: list[float] = []
-    all_labels: list[float] = []
-
+    texts = [card_to_text(card) for card in cards]
+    embs: list[np.ndarray] = []
     with torch.no_grad():
-        for batch in loader:
+        for start in range(0, len(texts), 64):
+            batch = tokenizer(
+                texts[start : start + 64],
+                truncation=True,
+                padding=True,
+                max_length=MAX_LENGTH,
+                return_tensors="pt",
+            )
             input_ids = batch["input_ids"].to(device)
             attention_mask = batch["attention_mask"].to(device)
-            pool_emb = batch["pool_emb"].to(device)
-            features = batch["features"].to(device)
-            preds = model(input_ids, attention_mask, pool_emb, features)
+            out = encoder(input_ids=input_ids, attention_mask=attention_mask)
+            mask = attention_mask.unsqueeze(-1).float()
+            pooled = (out.last_hidden_state * mask).sum(dim=1) / mask.sum(dim=1).clamp(
+                min=1.0
+            )
+            embs.append(pooled.cpu().numpy())
+    return np.vstack(embs)
 
-            all_preds.extend(preds.cpu().numpy().tolist())
-            all_labels.extend(batch["label"].cpu().numpy().tolist())
 
-    preds_np = np.array(all_preds) * 100.0
-    labels_np = np.array(all_labels) * 100.0
+def calibrate_tiers_by_proportions(
+    scores: np.ndarray,
+    proportions: dict[str, float],
+) -> list[str]:
+    """Assign S/A/B/C/D/F tiers matching the target tier proportions."""
+    if len(scores) == 0:
+        return []
+    cutoffs: list[tuple[str, float]] = []
+    cum = 1.0
+    for tier_name in TIER_ORDER[:-1]:
+        cum -= proportions[tier_name]
+        cutoffs.append((tier_name, float(np.quantile(scores, max(0.0, cum)))))
 
-    rho, _ = spearmanr(preds_np, labels_np)
-    tau, _ = kendalltau(preds_np, labels_np)
-    mae = float(np.mean(np.abs(preds_np - labels_np)))
+    out: list[str] = []
+    for score in scores:
+        assigned = "f"
+        for tier_name, thresh in cutoffs:
+            if score >= thresh:
+                assigned = tier_name
+                break
+        out.append(assigned)
+    return out
 
-    pred_tiers = [score_to_tier_name(p) for p in preds_np]
-    true_tiers = [r["tier_label"] for r in records]
 
-    exact_matches = sum(p == t for p, t in zip(pred_tiers, true_tiers))
-    exact_acc = exact_matches / len(records) * 100.0
+def load_unique_non_basic_cards(scryfall_path: Path | str) -> list[dict[str, Any]]:
+    """Load unique non-basic cards from scryfall_cards.json."""
+    with open(scryfall_path, encoding="utf-8") as fh:
+        all_cards = json.load(fh)
+    unique: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for card in all_cards:
+        name = str(card.get("CardName") or "")
+        if not name or name in seen:
+            continue
+        if "Basic Land" in str(card.get("TypeLine") or ""):
+            continue
+        seen.add(name)
+        unique.append(card)
+    return unique
 
-    off_by_one = sum(
-        abs(tier_index(p) - tier_index(t)) <= 1 for p, t in zip(pred_tiers, true_tiers)
-    )
-    off_by_one_acc = off_by_one / len(records) * 100.0
 
-    return {
-        "spearman": float(rho),
-        "kendall": float(tau),
-        "mae": mae,
-        "exact_acc": exact_acc,
-        "off_by_one_acc": off_by_one_acc,
-    }
+def card_in_sets(card: dict[str, Any], target_sets: set[str]) -> bool:
+    """Report whether any printing of card belongs to target_sets."""
+    if not target_sets:
+        return True
+    artworks = card.get("Artworks") or []
+    if artworks:
+        return any(str(a.get("SetID", "")).lower() in target_sets for a in artworks)
+    return str(card.get("SetID", "")).lower() in target_sets
 
 
 def train(
     model_name: str = DEFAULT_MODEL_NAME,
-    epochs: int = EPOCHS,
-    lr: float = LR,
     output_dir: str = DEFAULT_OUTPUT_DIR,
     scryfall_path: Path | str = DEFAULT_SCRYFALL_PATH,
     tiers_path: Path | str = DEFAULT_TIERS_PATH,
-    parsed_path: Path | str = DEFAULT_PARSED_PATH,
+    bulk_scryfall_path: Path | str = "",
 ) -> None:
+    """Train the frozen-BERT + mechanics + playability ensemble with 5-fold CV."""
     os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+    cards = load_unique_non_basic_cards(scryfall_path)
+    name_to_tier = load_card_tiers(tiers_path)
 
-    labeled_records, _, color_groups = load_dataset_records(
-        scryfall_path, tiers_path, parsed_path
-    )
-    if not labeled_records:
+    labeled_cards = [c for c in cards if c["CardName"] in name_to_tier]
+    if not labeled_cards:
         raise ValueError(f"No labeled cards found matching {tiers_path}")
+    tier_labels = [name_to_tier[c["CardName"]] for c in labeled_cards]
+    y = np.array([TIER_SCORES[t] for t in tier_labels], dtype=np.float32)
 
-    train_records, eval_records = train_test_split(
-        labeled_records, test_size=0.15, random_state=42, shuffle=True
+    print(
+        f"Loaded {len(labeled_cards)} labeled cards from {Path(tiers_path).name} "
+        f"(out of {len(cards)} non-basic cards)."
+    )
+
+    print(f"Computing frozen {model_name} embeddings on {device}...")
+    embs = compute_frozen_embeddings(labeled_cards, model_name)
+    pca = PCA(n_components=min(PCA_COMPONENTS, embs.shape[0] - 1), random_state=42)
+    embs_pca = pca.fit_transform(embs)
+
+    mech = np.array(
+        [extract_mechanics_features(c) for c in labeled_cards], dtype=np.float32
+    )
+    meta_map: dict[str, dict[str, Any]] = {}
+    if bulk_scryfall_path:
+        print(f"Extracting Scryfall playability metadata from {bulk_scryfall_path}...")
+        meta_map = load_bulk_playability_meta(
+            bulk_scryfall_path,
+            {c["CardName"] for c in labeled_cards},
+        )
+    play = np.array(
+        [
+            extract_playability_features(c, meta_map.get(c["CardName"]))
+            for c in labeled_cards
+        ],
+        dtype=np.float32,
+    )
+
+    scaler_emb = StandardScaler().fit(embs_pca)
+    scaler_mech = StandardScaler().fit(mech)
+    scaler_play = StandardScaler().fit(play)
+    X = np.hstack(
+        [
+            scaler_emb.transform(embs_pca),
+            scaler_mech.transform(mech),
+            scaler_play.transform(play),
+        ]
+    )
+
+    tier_counts = {t: tier_labels.count(t) for t in TIER_ORDER}
+    weights = np.array(
+        [1.0 / math.sqrt(max(tier_counts[t], 1)) for t in tier_labels], dtype=np.float32
+    )
+    train_proportions = {t: tier_counts[t] / len(tier_labels) for t in TIER_ORDER}
+
+    skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+    oof_preds = np.zeros(len(labeled_cards), dtype=np.float64)
+    for tr, va in skf.split(X, tier_labels):
+        gb = GradientBoostingRegressor(
+            n_estimators=150,
+            max_depth=3,
+            learning_rate=0.05,
+            subsample=0.8,
+            random_state=42,
+        )
+        gb.fit(X[tr], y[tr], sample_weight=weights[tr])
+        et = ExtraTreesRegressor(
+            n_estimators=300,
+            min_samples_leaf=3,
+            random_state=42,
+        )
+        et.fit(X[tr], y[tr], sample_weight=weights[tr])
+        oof_preds[va] = 0.5 * gb.predict(X[va]) + 0.5 * et.predict(X[va])
+
+    rho, _ = spearmanr(oof_preds, y)
+    tau, _ = kendalltau(oof_preds, y)
+    mae = float(np.mean(np.abs(oof_preds - y)))
+    oof_tiers = calibrate_tiers_by_proportions(oof_preds, train_proportions)
+    exact_acc = (
+        sum(p == t for p, t in zip(oof_tiers, tier_labels)) / len(tier_labels) * 100.0
+    )
+    pm1_acc = (
+        sum(
+            abs(tier_index(p) - tier_index(t)) <= 1
+            for p, t in zip(oof_tiers, tier_labels)
+        )
+        / len(tier_labels)
+        * 100.0
     )
     print(
-        f"Training on {len(train_records)} cards, "
-        f"validating on {len(eval_records)} cards."
+        f"5-Fold Stratified CV: Spearman={rho:.3f} | Kendall={tau:.3f} | "
+        f"MAE={mae:.1f} | Exact={exact_acc:.1f}% | ±1 Tier={pm1_acc:.1f}%"
     )
 
-    tokenizer = AutoTokenizer.from_pretrained(model_name)
-    assert tokenizer is not None
-    num_features = len(labeled_records[0]["features"])
-    model = CardRanker(model_name, num_features=num_features).to(device)
-
-    print("Precomputing color pool embeddings...")
-    color_pool_cache = build_color_pool_cache(
-        color_groups, tokenizer, model.encoder, MAX_LENGTH
+    gb_full = GradientBoostingRegressor(
+        n_estimators=150,
+        max_depth=3,
+        learning_rate=0.05,
+        subsample=0.8,
+        random_state=42,
     )
-
-    train_ds = MTGDataset(train_records, tokenizer, color_pool_cache, MAX_LENGTH)
-    eval_ds = MTGDataset(eval_records, tokenizer, color_pool_cache, MAX_LENGTH)
-
-    train_loader = DataLoader(train_ds, batch_size=BATCH_SIZE, shuffle=True)
-    eval_loader = DataLoader(eval_ds, batch_size=BATCH_SIZE * 2, shuffle=False)
-
-    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
-    reg_loss_fn = nn.HuberLoss(delta=0.1)
-
-    total_steps = len(train_loader) * epochs
-    scheduler = torch.optim.lr_scheduler.OneCycleLR(
-        optimizer, max_lr=lr, total_steps=total_steps
+    gb_full.fit(X, y, sample_weight=weights)
+    et_full = ExtraTreesRegressor(
+        n_estimators=300,
+        min_samples_leaf=3,
+        random_state=42,
     )
+    et_full.fit(X, y, sample_weight=weights)
 
-    best_spearman = -1.0
-    os.makedirs(output_dir, exist_ok=True)
+    out_path = Path(output_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+    bundle = {
+        "model_name": model_name,
+        "pca": pca,
+        "scaler_emb": scaler_emb,
+        "scaler_mech": scaler_mech,
+        "scaler_play": scaler_play,
+        "gb_model": gb_full,
+        "et_model": et_full,
+        "train_proportions": train_proportions,
+        "used_bulk_meta": bool(bulk_scryfall_path),
+    }
+    with (out_path / "ranker_bundle.pkl").open("wb") as fh:
+        pickle.dump(bundle, fh)
+    print(f"Saved trained ranker bundle to {out_path / 'ranker_bundle.pkl'}")
 
-    print(f"\nStarting training on {device} for {epochs} epochs...")
-    hdr = (
-        f"{'Epoch':>5} | {'Loss':>7} | {'Spearman':>8} | {'Kendall':>7} | "
-        f"{'MAE':>6} | {'Exact%':>6} | {'±1 Tier%':>8}"
+
+def write_merged_tiers_toml(
+    base_tiers_path: Path | str,
+    dst_path: Path | str,
+    new_assignments: dict[str, str],
+) -> None:
+    """Merge new card tiers into card_tiers.toml without altering existing labels."""
+    with open(base_tiers_path, "rb") as fh:
+        existing = tomllib.load(fh)
+
+    merged: dict[str, set[str]] = {t: set(existing.get(t, [])) for t in TIER_ORDER}
+    already_labeled = {name for names in merged.values() for name in names}
+
+    added = 0
+    for card_name, tier_name in new_assignments.items():
+        if card_name in already_labeled:
+            continue
+        merged[tier_name].add(card_name)
+        added += 1
+
+    lines: list[str] = []
+    for tier_name in TIER_ORDER:
+        lines.append(f"{tier_name} = [")
+        for card_name in sorted(merged[tier_name]):
+            lines.append(f"  {json.dumps(card_name, ensure_ascii=False)},")
+        lines.append("]")
+        lines.append("")
+
+    dst = Path(dst_path)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text("\n".join(lines), encoding="utf-8")
+    print(
+        f"Wrote {dst} ({added} new cards merged with {len(already_labeled)} existing)."
     )
-    print(hdr)
-    sep = (
-        f"{'-----':>5}-+-{'-------':>7}-+-{'--------':>8}-+-{'-------':>7}-+-"
-        f"{'------':>6}-+-{'------':>6}-+-{'--------':>8}"
-    )
-    print(sep)
-
-    for epoch in range(1, epochs + 1):
-        model.train()
-        train_losses: list[float] = []
-
-        for batch in train_loader:
-            input_ids = batch["input_ids"].to(device)
-            attention_mask = batch["attention_mask"].to(device)
-            pool_emb = batch["pool_emb"].to(device)
-            features = batch["features"].to(device)
-            labels = batch["label"].to(device)
-
-            preds = model(input_ids, attention_mask, pool_emb, features)
-
-            loss_reg = reg_loss_fn(preds, labels)
-            loss_rank = pairwise_ranking_loss(preds, labels, margin=0.04)
-            loss = loss_reg + 0.5 * loss_rank
-
-            optimizer.zero_grad()
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            optimizer.step()
-            scheduler.step()
-
-            train_losses.append(loss.item())
-
-        metrics = evaluate_model(model, eval_loader, eval_records)
-        epoch_loss = float(np.mean(train_losses))
-
-        print(
-            f"{epoch:5d} | {epoch_loss:7.4f} | {metrics['spearman']:8.3f} | "
-            f"{metrics['kendall']:7.3f} | {metrics['mae']:6.1f} | "
-            f"{metrics['exact_acc']:5.1f}% | {metrics['off_by_one_acc']:7.1f}%",
-            end="",
-        )
-
-        if metrics["spearman"] > best_spearman:
-            best_spearman = metrics["spearman"]
-            torch.save(
-                {
-                    "model_state_dict": model.state_dict(),
-                    "model_name": model_name,
-                    "num_features": num_features,
-                },
-                f"{output_dir}/best_model.pt",
-            )
-            tokenizer.save_pretrained(output_dir)
-            print("  ★ (Saved best)")
-        else:
-            print()
-
-    print(f"\nTraining finished. Best Validation Spearman: {best_spearman:.3f}")
-
-
-def load_trained_model(output_dir: str = DEFAULT_OUTPUT_DIR) -> tuple[CardRanker, Any]:
-    checkpoint = torch.load(f"{output_dir}/best_model.pt", map_location=device)
-    model_name = checkpoint.get("model_name", DEFAULT_MODEL_NAME)
-    num_features = checkpoint.get("num_features", 47)
-
-    tokenizer = AutoTokenizer.from_pretrained(output_dir)
-    assert tokenizer is not None
-    model = CardRanker(model_name, num_features=num_features).to(device)
-    model.load_state_dict(checkpoint["model_state_dict"])
-    model.eval()
-    return model, tokenizer
 
 
 def predict_and_evaluate(
     output_dir: str = DEFAULT_OUTPUT_DIR,
     scryfall_path: Path | str = DEFAULT_SCRYFALL_PATH,
     tiers_path: Path | str = DEFAULT_TIERS_PATH,
-    parsed_path: Path | str = DEFAULT_PARSED_PATH,
+    bulk_scryfall_path: Path | str = "",
+    target_sets_csv: str = "",
     output_file: str = "",
+    update_tiers_path: str = "",
 ) -> None:
-    model, tokenizer = load_trained_model(output_dir)
-    labeled_records, all_records, color_groups = load_dataset_records(
-        scryfall_path, tiers_path, parsed_path
-    )
+    """Predict tiers for cards and optionally merge unranked cards into TOML."""
+    bundle_path = Path(output_dir) / "ranker_bundle.pkl"
+    with bundle_path.open("rb") as fh:
+        bundle = pickle.load(fh)
 
-    print("Precomputing color pool embeddings for prediction...")
-    color_pool_cache = build_color_pool_cache(
-        color_groups, tokenizer, model.encoder, MAX_LENGTH
-    )
+    cards = load_unique_non_basic_cards(scryfall_path)
+    name_to_tier = load_card_tiers(tiers_path)
+    target_sets = {s.strip().lower() for s in target_sets_csv.split(",") if s.strip()}
 
-    ds = MTGDataset(all_records, tokenizer, color_pool_cache, MAX_LENGTH)
-    loader = DataLoader(ds, batch_size=BATCH_SIZE * 2, shuffle=False)
-
-    all_preds: list[float] = []
-    with torch.no_grad():
-        for batch in loader:
-            input_ids = batch["input_ids"].to(device)
-            attention_mask = batch["attention_mask"].to(device)
-            pool_emb = batch["pool_emb"].to(device)
-            features = batch["features"].to(device)
-            preds = model(input_ids, attention_mask, pool_emb, features)
-            all_preds.extend((preds.cpu().numpy() * 100.0).tolist())
-
-    for rec, score in zip(all_records, all_preds):
-        rec["pred_score"] = round(score, 1)
-        rec["pred_tier"] = score_to_tier_name(score)
-
-    all_records.sort(key=lambda r: r["pred_score"], reverse=True)
-
-    labeled_subset = [r for r in all_records if r["tier_label"]]
-    pred_scores = np.array([r["pred_score"] for r in labeled_subset])
-    true_scores = np.array([TIER_SCORES[r["tier_label"]] for r in labeled_subset])
-
-    rho, _ = spearmanr(pred_scores, true_scores)
-    tau, _ = kendalltau(pred_scores, true_scores)
-    mae = np.mean(np.abs(pred_scores - true_scores))
-    exact_acc = (
-        sum(r["pred_tier"] == r["tier_label"] for r in labeled_subset)
-        / len(labeled_subset)
-        * 100.0
-    )
-    off_by_one = (
-        sum(
-            abs(tier_index(r["pred_tier"]) - tier_index(r["tier_label"])) <= 1
-            for r in labeled_subset
-        )
-        / len(labeled_subset)
-        * 100.0
-    )
-
-    print("\n" + "═" * 78)
-    msg = (
-        f"MODEL PERFORMANCE AGAINST GROUND TRUTH ({len(labeled_subset)} labeled cards)"
-    )
-    print(msg)
-    print("═" * 78)
-    print(f"  Spearman rank correlation (rho): {rho:.3f}")
-    print(f"  Kendall tau rank correlation:     {tau:.3f}")
-    print(f"  Mean Absolute Error (MAE):       {mae:.1f} points")
-    print(f"  Exact Tier Match:                {exact_acc:.1f}%")
-    print(f"  Within ±1 Tier Match:            {off_by_one:.1f}%")
-
-    diffs = [
-        (
-            r["name"],
-            r["pred_score"],
-            TIER_SCORES[r["tier_label"]],
-            r["pred_score"] - TIER_SCORES[r["tier_label"]],
-            r["pred_tier"],
-            r["tier_label"],
-        )
-        for r in labeled_subset
+    # Filter to labeled cards plus any card belonging to target_sets.
+    selected = [
+        c
+        for c in cards
+        if c["CardName"] in name_to_tier or card_in_sets(c, target_sets)
     ]
-    diffs.sort(key=lambda x: abs(x[3]), reverse=True)
 
-    print("\nTop 15 Discrepancies vs card_tiers.toml:")
-    hdr2 = (
-        f"  {'Card Name':30s} {'Pred':>5s} {'True':>5s} {'Diff':>6s}  "
-        f"{'Predicted Tier':<25s} {'Ground Truth Tier'}"
-    )
-    print(hdr2)
-    print(f"  {'-' * 30} {'-' * 5} {'-' * 5} {'-' * 6}  {'-' * 25} {'-' * 20}")
-    for name, pred, true, diff, pred_t, true_t in diffs[:15]:
-        print(
-            f"  {name:30s} {pred:5.1f} {true:5.1f} {diff:+6.1f}  {pred_t:<25s} {true_t}"
+    print(f"Scoring {len(selected)} non-basic cards on {device}...")
+    embs = compute_frozen_embeddings(selected, bundle["model_name"])
+    embs_pca = bundle["pca"].transform(embs)
+    mech = np.array([extract_mechanics_features(c) for c in selected], dtype=np.float32)
+
+    meta_map: dict[str, dict[str, Any]] = {}
+    if bulk_scryfall_path:
+        print(f"Extracting Scryfall playability metadata from {bulk_scryfall_path}...")
+        meta_map = load_bulk_playability_meta(
+            bulk_scryfall_path,
+            {c["CardName"] for c in selected},
         )
+    play = np.array(
+        [
+            extract_playability_features(c, meta_map.get(c["CardName"]))
+            for c in selected
+        ],
+        dtype=np.float32,
+    )
 
-    unranked = [r for r in all_records if not r["tier_label"]]
-    if unranked:
-        print(f"\nUnranked / New Cards Suggested Tiers ({len(unranked)} cards):")
-        print(f"  {'Card Name':30s} {'Pred Score':>10s}  {'Suggested Tier'}")
-        print(f"  {'-' * 30} {'-' * 10}  {'-' * 25}")
-        for r in unranked[:20]:
-            print(f"  {r['name']:30s} {r['pred_score']:10.1f}  {r['pred_tier']}")
+    X = np.hstack(
+        [
+            bundle["scaler_emb"].transform(embs_pca),
+            bundle["scaler_mech"].transform(mech),
+            bundle["scaler_play"].transform(play),
+        ]
+    )
+    scores = 0.5 * bundle["gb_model"].predict(X) + 0.5 * bundle["et_model"].predict(X)
+
+    # Calibrate labeled and unlabeled pools separately to preserve power curves.
+    labeled_indices = [
+        i for i, c in enumerate(selected) if c["CardName"] in name_to_tier
+    ]
+    unlabeled_indices = [
+        i for i, c in enumerate(selected) if c["CardName"] not in name_to_tier
+    ]
+
+    pred_tiers = [""] * len(selected)
+    if labeled_indices:
+        lab_tiers = calibrate_tiers_by_proportions(
+            scores[labeled_indices], bundle["train_proportions"]
+        )
+        for idx, tier_name in zip(labeled_indices, lab_tiers):
+            pred_tiers[idx] = tier_name
+    if unlabeled_indices:
+        unlab_tiers = calibrate_tiers_by_proportions(
+            scores[unlabeled_indices], EXPANSION_TIER_PROPORTIONS
+        )
+        for idx, tier_name in zip(unlabeled_indices, unlab_tiers):
+            pred_tiers[idx] = tier_name
+
+    records = [
+        {
+            "name": c["CardName"],
+            "score": round(float(scores[i]), 1),
+            "pred_tier": pred_tiers[i],
+            "true_tier": name_to_tier.get(c["CardName"], ""),
+            "type_line": c.get("TypeLine", ""),
+        }
+        for i, c in enumerate(selected)
+    ]
+    records.sort(key=lambda r: r["score"], reverse=True)
+
+    unranked = [r for r in records if not r["true_tier"]]
+    counts = {t: sum(1 for r in unranked if r["pred_tier"] == t) for t in TIER_ORDER}
+    print(f"Predicted tiers for {len(unranked)} new cards: {counts}")
+    print("\nTop 20 newly tiered cards:")
+    for rec in unranked[:20]:
+        print(f"  {rec['name']:30s} {rec['score']:6.1f}  {rec['pred_tier']}")
 
     if output_file:
-        with open(output_file, "w") as f:
-            f.write("rank\tcard_name\tscore\tpredicted_tier\ttrue_tier\ttype_line\n")
-            for i, r in enumerate(all_records, 1):
-                f.write(
-                    f"{i}\t{r['name']}\t{r['pred_score']:.1f}\t{r['pred_tier']}\t"
-                    f"{r['tier_label']}\t{r['card'].get('TypeLine', '')}\n"
+        with open(output_file, "w", encoding="utf-8") as fh:
+            fh.write("rank\tcard_name\tscore\tpredicted_tier\ttrue_tier\ttype_line\n")
+            for rank, rec in enumerate(records, 1):
+                fh.write(
+                    f"{rank}\t{rec['name']}\t{rec['score']:.1f}\t{rec['pred_tier']}\t"
+                    f"{rec['true_tier']}\t{rec['type_line']}\n"
                 )
-        print(f"\nSaved full predictions for {len(all_records)} cards to {output_file}")
+        print(f"Saved predictions for {len(records)} cards to {output_file}")
+
+    if update_tiers_path:
+        new_map: dict[str, str] = {
+            str(r["name"]): str(r["pred_tier"]) for r in unranked
+        }
+        write_merged_tiers_toml(tiers_path, update_tiers_path, new_map)
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Hybrid BERT Card Tier Ranker")
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["train", "predict"], default="train")
-    parser.add_argument(
-        "--model", default=DEFAULT_MODEL_NAME, help="HuggingFace model backbone"
-    )
-    parser.add_argument(
-        "--epochs", type=int, default=EPOCHS, help="Number of training epochs"
-    )
-    parser.add_argument("--lr", type=float, default=LR, help="Learning rate")
+    parser.add_argument("--model", default=DEFAULT_MODEL_NAME)
     parser.add_argument("--output-dir", default=DEFAULT_OUTPUT_DIR)
-    parser.add_argument("--scryfall", default=DEFAULT_SCRYFALL_PATH)
-    parser.add_argument("--tiers", default=DEFAULT_TIERS_PATH)
-    parser.add_argument("--parsed", default=DEFAULT_PARSED_PATH)
-    parser.add_argument("--output", default="", help="File to write prediction TSV to")
+    parser.add_argument("--scryfall", default=str(DEFAULT_SCRYFALL_PATH))
+    parser.add_argument(
+        "--bulk-scryfall",
+        default="",
+        help=(
+            "Optional Scryfall default-cards.jsonl(.gz) for "
+            "EDHREC/reprint/legality signals"
+        ),
+    )
+    parser.add_argument("--tiers", default=str(DEFAULT_TIERS_PATH))
+    parser.add_argument(
+        "--sets",
+        default="",
+        help="Optional comma-separated set codes to score in predict mode",
+    )
+    parser.add_argument("--output", default="", help="Optional TSV output path")
+    parser.add_argument(
+        "--update-tiers",
+        default="",
+        help="Optional TOML path to write merged ground-truth + newly predicted tiers",
+    )
     args = parser.parse_args()
 
     if args.mode == "train":
         train(
             model_name=args.model,
-            epochs=args.epochs,
-            lr=args.lr,
             output_dir=args.output_dir,
             scryfall_path=args.scryfall,
             tiers_path=args.tiers,
-            parsed_path=args.parsed,
+            bulk_scryfall_path=args.bulk_scryfall,
         )
-    elif args.mode == "predict":
+    else:
         predict_and_evaluate(
             output_dir=args.output_dir,
             scryfall_path=args.scryfall,
             tiers_path=args.tiers,
-            parsed_path=args.parsed,
+            bulk_scryfall_path=args.bulk_scryfall,
+            target_sets_csv=args.sets,
             output_file=args.output,
+            update_tiers_path=args.update_tiers,
         )
+
+
+if __name__ == "__main__":
+    main()

@@ -129,7 +129,9 @@ func loadCardsWithAbilities() []*Card {
 	if err != nil {
 		panic(fmt.Errorf("error reading card database: %w", err))
 	}
-	return LoadCardDatabase(bytes.NewReader(data))
+	cards := LoadCardDatabase(bytes.NewReader(data))
+	opts := WorldCfg.EffectiveCardFilters(CardFilterOptions{DisableUnregistered: true})
+	return applyCardFilters(cards, opts)
 }
 
 func (c *Card) Name() string {

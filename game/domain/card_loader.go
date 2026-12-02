@@ -188,7 +188,11 @@ func (cj *CardJSON) toCardWithTiers(tiers map[string]CardTier) *Card {
 	// Convert string power/toughness to int, handling special cases
 	power := convertPowerToughness(cj.Power)
 	toughness := convertPowerToughness(cj.Toughness)
-	price := calculateCardPriceWithTiers(cj.CardName, cj.TypeLine, toFloat(cj.PriceUSD), tiers)
+	tier, ok := tiers[cj.CardName]
+	if !ok {
+		tier = fallbackTierForCard(cj.Rarity, cj.VintageRestricted)
+	}
+	price := calculateCardPriceForTier(cj.CardName, cj.TypeLine, toFloat(cj.PriceUSD), tier)
 
 	card := &Card{
 		CardName:          cj.CardName,
@@ -301,13 +305,16 @@ func CalculateCardPrice(cardName string, typeLine string, priceUSD float64) int 
 }
 
 func calculateCardPriceWithTiers(cardName string, typeLine string, priceUSD float64, tiers map[string]CardTier) int {
-	if isBasicLandNameOrType(cardName, typeLine) {
-		return 30
-	}
-
 	tier, ok := tiers[cardName]
 	if !ok {
 		tier = TierF
+	}
+	return calculateCardPriceForTier(cardName, typeLine, priceUSD, tier)
+}
+
+func calculateCardPriceForTier(cardName string, typeLine string, priceUSD float64, tier CardTier) int {
+	if isBasicLandNameOrType(cardName, typeLine) {
+		return 30
 	}
 
 	basePrice := BasePriceForTier(tier)

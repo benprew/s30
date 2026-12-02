@@ -3,6 +3,8 @@ package domain
 import (
 	"slices"
 	"strings"
+
+	mage "github.com/benprew/mage-go/pkg/mage"
 )
 
 // CardAvailability controls which player acquisition pools a card can appear in.
@@ -87,12 +89,13 @@ type CardFilterOptions struct {
 	ExcludeRestricted bool
 	KeepBasicLands    *bool
 
-	Enable          []string
-	NoSale          []string
-	NoChoose        []string
-	Disable         []string
-	DungeonTreasure []string
-	Ban             []string
+	Enable              []string
+	NoSale              []string
+	NoChoose            []string
+	Disable             []string
+	DungeonTreasure     []string
+	Ban                 []string
+	DisableUnregistered bool
 }
 
 func makeLowerSet(values []string) map[string]bool {
@@ -168,6 +171,9 @@ func applyCardFilters(cards []*Card, opts CardFilterOptions) []*Card {
 		}
 		if keepBasic && isBasicLandName(c.CardName) {
 			avail = AvailabilityEnabled
+		}
+		if opts.DisableUnregistered && !mage.CardRegistered(c.CardName) {
+			avail = AvailabilityDisabled
 		}
 
 		c.Availability = avail

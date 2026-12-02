@@ -3,8 +3,8 @@ package domain
 import (
 	"fmt"
 	"io/fs"
-	"log"
 	"math/rand"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 	"github.com/benprew/s30/assets"
@@ -100,15 +100,30 @@ func BasePriceForTier(tier CardTier) int {
 // CardsByTier holds the cards for each power tier, resolved to *Card pointers.
 var CardsByTier = loadCardTiers()
 
+// fallbackTierForCard assigns a default tier when a card is not listed in card_tiers.toml.
+func fallbackTierForCard(rarity string, vintageRestricted bool) CardTier {
+	if vintageRestricted {
+		return TierS
+	}
+	switch strings.ToLower(rarity) {
+	case "mythic", "rare":
+		return TierB
+	case "uncommon":
+		return TierC
+	default:
+		return TierD
+	}
+}
+
 func loadCardTiers() map[CardTier][]*Card {
-	out, err := loadCardTiersFromFS(assets.FS(), CARDS)
+	out, err := loadCardTiersFromFS(assets.FS(), CARDS, cardNameToTier)
 	if err != nil {
 		panic(err)
 	}
 	return out
 }
 
-func loadCardTiersFromFS(fsys fs.FS, cards []*Card) (map[CardTier][]*Card, error) {
+func loadCardTiersFromFS(fsys fs.FS, cards []*Card, nameToTier map[string]CardTier) (map[CardTier][]*Card, error) {
 	data, err := fs.ReadFile(fsys, assets.PathCardTiersTOML)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", assets.PathCardTiersTOML, err)
@@ -149,7 +164,11 @@ func loadCardTiersFromFS(fsys fs.FS, cards []*Card) (map[CardTier][]*Card, error
 			continue
 		}
 		seen[card.CardName] = true
-		log.Printf("card_tiers: %q is in the card database but not in any tier", card.CardName)
+		tier := fallbackTierForCard(card.Rarity, card.VintageRestricted)
+		out[tier] = append(out[tier], card)
+		if nameToTier != nil {
+			nameToTier[card.CardName] = tier
+		}
 	}
 	return out, nil
 }

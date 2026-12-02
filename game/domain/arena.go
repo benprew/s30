@@ -54,7 +54,7 @@ func ArenaBooster(rng *rand.Rand) []*Card {
 	pools := map[string][]*Card{}
 	seen := map[string]bool{}
 	for _, card := range CARDS {
-		if seen[card.CardName] || IsBasicLand(card) || arenaAnteCard(card) || !mage.CardRegistered(card.CardName) {
+		if seen[card.CardName] || IsBasicLand(card) || arenaAnteCard(card) || card.Availability == AvailabilityDisabled || !mage.CardRegistered(card.CardName) {
 			continue
 		}
 		seen[card.CardName] = true

@@ -24,6 +24,11 @@ type ReloadOptions struct {
 func Reload(opts ReloadOptions) error {
 	fsys := assets.FS()
 
+	worldCfg, err := loadWorldConfig(fsys)
+	if err != nil {
+		return fmt.Errorf("reload world config: %w", err)
+	}
+
 	nameToTier, err := loadCardNameToTierFromFS(fsys)
 	if err != nil {
 		return fmt.Errorf("reload card tiers: %w", err)
@@ -33,12 +38,16 @@ func Reload(opts ReloadOptions) error {
 	if err != nil {
 		return fmt.Errorf("reload cards: %w", err)
 	}
-	cards = applyCardFilters(cards, opts.Cards)
+	effectiveCards := worldCfg.EffectiveCardFilters(opts.Cards)
+	if opts.ValidateCard == nil {
+		effectiveCards.DisableUnregistered = true
+	}
+	cards = applyCardFilters(cards, effectiveCards)
 	sort.Slice(cards, func(i, j int) bool {
 		return cards[i].CardName < cards[j].CardName
 	})
 
-	cardsByTier, err := loadCardTiersFromFS(fsys, cards)
+	cardsByTier, err := loadCardTiersFromFS(fsys, cards, nameToTier)
 	if err != nil {
 		return fmt.Errorf("reload card tier pools: %w", err)
 	}
@@ -58,10 +67,6 @@ func Reload(opts ReloadOptions) error {
 		return fmt.Errorf("reload quests: %w", err)
 	}
 
-	worldCfg, err := loadWorldConfig(fsys)
-	if err != nil {
-		return fmt.Errorf("reload world config: %w", err)
-	}
 	if err := validateWorldRogues(worldCfg, rogues); err != nil {
 		return err
 	}

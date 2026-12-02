@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	mage "github.com/benprew/mage-go/pkg/mage"
 	"github.com/benprew/s30/assets"
 )
 
@@ -272,5 +273,102 @@ names = ["Test Crypt"]
 	}
 	if WorldCfg.FinalBoss != origBoss {
 		t.Fatalf("restored FinalBoss = %q, want %q", WorldCfg.FinalBoss, origBoss)
+	}
+}
+
+func TestWorldConfigIncludeSetsAppliedOnReload(t *testing.T) {
+	resetDomainAfterTest(t)
+
+	atqWorld := `
+world_name = "Antiquities Only"
+final_boss = "Arzakon"
+[castles.white]
+name = "W"
+rogue = "Sainted One"
+[castles.blue]
+name = "U"
+rogue = "Astral Visionary"
+[castles.black]
+name = "B"
+rogue = "Azaar - Lichlord"
+[castles.red]
+name = "R"
+rogue = "Kzzy'n - The Dragon Lord"
+[castles.green]
+name = "G"
+rogue = "Great Druid"
+[cities]
+prefixes = ["Argive"]
+postfixes = ["Hold"]
+[dungeons]
+names = ["Koilos"]
+[cards]
+include_sets = ["atq"]
+`
+	assets.SetActiveFS(assets.NewLayeredFS(
+		assets.Layer{FS: fstest.MapFS{assets.PathWorldTOML: {Data: []byte(atqWorld)}}},
+		assets.Layer{FS: assets.BaseFS()},
+	))
+
+	if err := Reload(ReloadOptions{}); err != nil {
+		t.Fatalf("Reload with world.toml include_sets: %v", err)
+	}
+	if factory := FindCardByName("Mishra's Factory"); factory == nil || factory.Availability != AvailabilityEnabled {
+		t.Fatalf("Mishra's Factory availability = %v, want Enabled", factory)
+	}
+	if bolt := FindCardByName("Lightning Bolt"); bolt == nil || bolt.Availability != AvailabilityDisabled {
+		t.Fatalf("Lightning Bolt availability = %v, want Disabled outside atq", bolt)
+	}
+	if mountain := FindCardByName("Mountain"); mountain == nil || mountain.Availability != AvailabilityEnabled {
+		t.Fatalf("Mountain availability = %v, want Enabled basic land", mountain)
+	}
+
+	// Explicit ReloadOptions.Cards.IncludeSets overrides world.toml include_sets.
+	if err := Reload(ReloadOptions{
+		Cards: CardFilterOptions{IncludeSets: []string{"leb"}},
+	}); err != nil {
+		t.Fatalf("Reload with override include_sets: %v", err)
+	}
+	if bolt := FindCardByName("Lightning Bolt"); bolt == nil || bolt.Availability != AvailabilityEnabled {
+		t.Fatalf("Lightning Bolt availability after override = %v, want Enabled", bolt)
+	}
+}
+
+func TestFallbackTierPopulatesUntieredCards(t *testing.T) {
+	resetDomainAfterTest(t)
+
+	assets.SetActiveFS(assets.NewLayeredFS(
+		assets.Layer{FS: fstest.MapFS{assets.PathCardTiersTOML: {Data: []byte("s = []\na = []\nb = []\nc = []\nd = []\nf = []\n")}}},
+		assets.Layer{FS: assets.BaseFS()},
+	))
+
+	if err := Reload(ReloadOptions{}); err != nil {
+		t.Fatalf("Reload with empty card_tiers.toml: %v", err)
+	}
+
+	bolt := FindCardByName("Lightning Bolt")
+	if bolt == nil {
+		t.Fatal("Lightning Bolt not found")
+	}
+	if _, ok := CardTierForName(bolt.CardName); !ok {
+		t.Fatal("expected fallback tier for untiered card Lightning Bolt")
+	}
+	if len(CardsInTiers(TierC, TierD, TierF)) == 0 {
+		t.Fatal("expected starting-deck tier pools to contain fallback-tiered cards")
+	}
+	shivan := FindCardByName("Shivan Dragon")
+	if shivan == nil {
+		t.Fatal("Shivan Dragon not found")
+	}
+	if shivan.Price <= 30 {
+		t.Fatalf("Shivan Dragon fallback price = %d, want > 30 (rare fallback tier)", shivan.Price)
+	}
+}
+
+func TestUnregisteredCardsDisabledInSharedDB(t *testing.T) {
+	for _, c := range CARDS {
+		if !mage.CardRegistered(c.CardName) && c.Availability != AvailabilityDisabled {
+			t.Fatalf("unregistered card %q has availability %v, want Disabled", c.CardName, c.Availability)
+		}
 	}
 }

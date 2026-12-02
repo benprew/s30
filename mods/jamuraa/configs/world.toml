@@ -1,0 +1,93 @@
+world_name = "Jamuraa"
+final_boss = "Volrath the Evincar"
+
+[castles.white]
+name = "Amber Prison"
+rogue = "Mangara of Corondor"
+
+[castles.blue]
+name = "Temporal Anchor"
+rogue = "Master of Time Teferi"
+
+[castles.black]
+name = "Aku the Tomb City"
+rogue = "Kaervek the Ruthless"
+
+[castles.red]
+name = "Dragons Aerie"
+rogue = "Zirilan of the Claw"
+
+[castles.green]
+name = "Emerald Sanctum"
+rogue = "Empress of Beasts Jolrael"
+
+[cities]
+prefixes = [
+  "Femeref",
+  "Flowstone",
+  "Ekundu",
+  "Mtenda",
+  "Mwonvuli",
+  "Resistance's",
+  "Rootwater",
+  "Shadows'",
+  "Skyshroud",
+  "Suq'Ata",
+  "Teferi's",
+  "Teremko",
+  "Unyaro",
+  "Uktabi",
+  "Wildfire",
+  "Zhalfirin",
+]
+postfixes = [
+  "Tower",
+  "Keep",
+  "Glade",
+  "Forge",
+  "Tavern",
+  "Steading",
+  "Temple",
+  "Mill",
+  "Spire",
+  "Hall",
+  "Bazaar",
+  "Oasis",
+  "Shrine",
+  "Haven",
+  "Hold",
+  "Sanctum",
+]
+
+[dungeons]
+names = [
+  "A Zhalfir Lost in Time",
+  "Portal to Rabiah",
+  "Tomb of Yawgmoth",
+  "Ruins of the Ancients",
+  "Cathedral of Serra",
+  "Marit Lage's Last Sighting",
+  "Keldon Weaponry",
+  "Phyrexian Tower",
+  "What is Left of Kroog",
+  "Argivian Digsite",
+  "Temple of the False Prophet",
+  "Labyrinth of Shadows",
+]
+
+[rules]
+player_life_bonus = 0
+ai_life_bonus = 0
+
+[cards]
+include_sets = [
+  "5ed",
+  "6ed",
+  "por",
+  "mir",
+  "vis",
+  "wth",
+  "tmp",
+  "sth",
+  "exo",
+]

@@ -1,0 +1,28 @@
+name = "Lord of Fate"
+image = "Rogue70.pic.png"
+walking_sprite = "M_Kht.spr.png"
+walking_shadow_sprite = "Skht.spr.png"
+main_cards = [
+["11",	"Plains"],
+["11",	"Swamp"],
+["2",	"Dark Ritual"],
+["3",	"Castle"],
+["3",	"Healing Salve"],
+["3",	"Holy Strength"],
+["3",	"Unholy Strength"],
+["4",	"Yotian Soldier"],
+["4",	"Serra Angel"],
+["3",	"Osai Vultures"],
+["3",	"Pestilence"],
+["2",	"Necropolis of Azar"],
+["3",	"Drudge Skeletons"],
+["2",	"Divine Transformation"],
+]
+sideboard_cards = [
+["3",	"Ornithopter"],
+["3",	"Brass Man"],
+["3",	"Animate Dead"],
+["3",	"Amulet of Kroog"],
+]
+face = "MPS_Lord_of_Fate.png"
+level = 7

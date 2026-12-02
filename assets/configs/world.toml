@@ -79,3 +79,6 @@ names = [
 [rules]
 player_life_bonus = 0
 ai_life_bonus = 0
+
+[cards]
+include_sets = ["leb", "arn", "past", "atq", "phpr", "4ed", "drk"]

@@ -40,6 +40,12 @@ type WorldRulesConfig struct {
 	AILifeBonus     int `toml:"ai_life_bonus"`
 }
 
+// WorldCardsConfig holds default card set filters from world.toml.
+type WorldCardsConfig struct {
+	IncludeSets []string `toml:"include_sets"`
+	ExcludeSets []string `toml:"exclude_sets"`
+}
+
 // WorldConfig holds campaign names, bosses, and rule defaults loaded from
 // configs/world.toml.
 type WorldConfig struct {
@@ -49,6 +55,20 @@ type WorldConfig struct {
 	Cities    CitiesConfig     `toml:"cities"`
 	Dungeons  DungeonsConfig   `toml:"dungeons"`
 	Rules     WorldRulesConfig `toml:"rules"`
+	Cards     WorldCardsConfig `toml:"cards"`
+}
+
+// EffectiveCardFilters merges world.toml card set filters with mod overrides.
+// Non-empty set lists in override take precedence over world.toml defaults.
+func (w WorldConfig) EffectiveCardFilters(override CardFilterOptions) CardFilterOptions {
+	out := override
+	if len(out.IncludeSets) == 0 && len(w.Cards.IncludeSets) > 0 {
+		out.IncludeSets = append([]string(nil), w.Cards.IncludeSets...)
+	}
+	if len(out.ExcludeSets) == 0 && len(w.Cards.ExcludeSets) > 0 {
+		out.ExcludeSets = append([]string(nil), w.Cards.ExcludeSets...)
+	}
+	return out
 }
 
 // Castle returns the castle configuration for a single color mask.

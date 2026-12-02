@@ -1,0 +1,458 @@
+ _qQuote[0] male
+ Note: %1 is a male wizard ('black wizard', 'green wizard' or 'white wizard')
+       %2!d! and %3!d! are numbers
+STARTBLOCK
+We have not yet defeated
+%1. Whispers say that:
+Life is at %2!d! and
+%3!d! cities conquered.
+
+
+
+ENDBLOCK
+
+
+ _qQuote[1]
+ Note: %s and %s are both city names
+STARTBLOCK
+Once, a tutor's price was a student's question, for wisdom 
+was a seed that we had to scatter, not a treasure to hoard. 
+
+Now, the tutors are gatekeepers of knowledge. To earn their
+trust, you must prove you are not a thief in the drought. 
+
+But the old ways whisper still. The tutors of two cities 
+remember the warmth of trust and offer us a thread:
+%s and %s. 
+Cherish these links, for they are more than alliances.
+
+Those links are the first, fragile stitches in the covenant we
+must reweave. They prove our land remembers it was whole.
+
+
+
+ENDBLOCK
+
+
+ _qQuote[2]
+ Note: %1 is a world magic name, %2 is a city name
+STARTBLOCK
+Our quest will be aided by
+collecting the World Magics.
+
+A magic which may be useful to us
+is %1.
+It may be found in the city of %2.
+
+
+
+ENDBLOCK
+
+
+ _qQuote[3]--this is a female version of _qQuote[0]
+ Note: %1 is a female wizard ('blue wizard' or 'red wizard')
+       %2!d! and %3!d! are numbers
+STARTBLOCK
+We have not yet defeated
+%1. Whispers say that:
+Life is at %2!d! and
+%3!d! cities conquered.
+
+
+
+ENDBLOCK
+
+
+  _nqQuote[0]
+STARTBLOCK
+Jamuraa was once a garden for all. Rivers meant life, not borders. Forests stood ancient
+not because we feared to touch them, but because we knew how to take only what they could
+give. We valued songs more than ivory, stories more than gold. Wealth flowed like the great
+Mwonvuli River, its source seeming endless. Our true treasure was knowing how to share.
+
+
+
+Then came the whispers in shaded halls: 'Why share the sun if you can own the
+shade? Why give the fruit if you can sell the seed?' The word 'Mine' took root.
+'Ours' was deemed naive. Zhalfir was like a great afiya tree, heavy with fruit.
+It did not fall to a foreign storm - it rotted from within, branch by branch.
+
+
+
+For when a tree forgets it is not parts competing against each other - leaves, roots,
+trunk -, but one being, the first strong wind scatters it. So Zhalfir splintered. Every
+war since - ambitious mages, betrayed treaties, guardians called monsters - is that first
+poison flowering in different soil. Greed is a termite that kills the tree from within.
+
+
+
+But listen: the afiya seed is tough. It can sleep in dust for years, waiting
+for rain. Jamuraa is that seed. We can be the rain it needs. Remember that a
+tree that feeds no one is destined to become lumber for future kindling. We
+fight not for wood for us only, but for the grove where everyone gets to eat.
+
+
+
+ENDBLOCK
+
+
+  _nqQuote[1]
+STARTBLOCK
+Let me tell you of three lion brothers who shared one pride. The eldest, Zhalfir, guarded the
+crops. The second, Femeref, tended the ancestral shrine. The youngest, Suq'Ata, patrolled the
+borders. They ruled not by claw, but by shared breath - one roar, one law, one hunt. But Femeref
+found gold when he was digging a new well. 'This is mine, as I dug it from my portion of land.'
+
+
+
+Femeref built a taller shrine, gated in gold, and left the pride. Suq'Ata watched, and a
+hunger woke in his heart. 'If he can take gold, I can take land.' He tore down the eastern
+fence and claimed Ekundu, Femeref's field, for his own. Zhalfir, busy counting the fruits
+in the grove, once again did nothing. The other brothers concluded he was a sleeping lion.
+
+
+
+Soon, the brothers argued over the well, the path to market, even the shade of the old tree. They
+forgot they once shared one harvest. Gold turned family into strangers, silence into surrender. A
+farm divided cannot stand. Each brother claimed his own land, forgot his kin, and left the fences
+open for the hyenas, for a pride of lions that hesitates and is not vigilant invites scavengers.
+
+
+
+The hyenas gathered at the edge of the territory, but they did not attack immediately; they waited.
+For a pride divided is not a pride at all, but a scattering of meals for sharper teeth. Now each
+brother rules a smaller kingdom, eyeing the others with suspicion. The lesson  is about the cost of
+turning your back on your own pride; trust, once splintered, becomes a weapon in a stranger's jaw.
+
+
+
+ENDBLOCK
+
+
+  _nqQuote[2]
+STARTBLOCK
+Teferi was a hornbill whose beak was meant for plucking fruit from the highest branches, not for
+weaving the nest. As Zhalfir's most powerful court mage, he was sent to speak peace with Suq'Ata.
+He thought the work beneath him, so he flew to the Chaza Islands. Do we curse a cloud that drifts?
+No. But we remember the one that promised rain in a drought, then passed, leaving only more heat.
+
+
+
+As a lone wildebeest leaving the herd, Teferi became an easy prey to the crocodile of arrogance. On
+his island, he did not study the world. He studied its seams. He sought to slip things - moments,
+places, himself - through the folds in time.  It was brilliant at first. Then, whispers of wrongness 
+hummed in the air, a tension in the world like a bowstring drawn too tight. The first tear appeared.
+
+
+
+Shadows walked without casters. A day in Zhalfir lasted a week in Teremko. Soldiers who had feasted
+in the morning died in a forgotten battle by noon. Time, the great river that met a dam, began to
+flood its own banks, erasing the line between what was, is, and might be. In terror, Teferi tried to
+unmake the dam. He made his entire island, his life's work, all its people, vanish from time itself.
+
+
+
+The island became a hole in history, a silent scream in the weave of reality. But a stone dropped in
+still water makes ripples. Only three souls, far across the sea, felt that terrible quiet: Mangara,
+the peacemaker; Jolrael, Empress of Beasts; and Kaervek, the Ruthless. Each heard the world's gasp,
+and each came to the island to answer it. Teferi sealed our fate not by malice, but by his absence.
+
+
+
+ENDBLOCK
+
+
+  _nqQuote[3]
+STARTBLOCK
+Mangara of Corondor arrived like a pool of still water in a land cracked by thirst. At Teferi's 
+vanished island, he met Jolrael and Kaervek - one a wild storm, the other a hidden scorpion. The 
+three were drawn by the mystery, but Mangara stayed for the people. He saw Jamuraa plagued by 
+wars and made a vow: he would stay and make the tribes see not their scars, but their shared fate.
+
+
+
+He was a mirror. To the nobles, he reflected peace, showing them how petty their border squabbles 
+looked when held up to the light of greater good. He made them agree on the Unyaro as a neutral 
+ground, and assigned the Quirion elves as guardians of that fragile quiet. Even stubborn Suq'Ata,
+who trusts only in coin, saw in him the prosperity of open trade over the poverty of endless raids.
+
+
+
+But a mirror shows a man his true face, and some cannot bear what they see. Kaervek saw in his
+peace not wisdom, but an obstacle to his ambition. Jolrael, who trusted only the law of tooth and 
+claw, saw his diplomacy as a foreign artifice. Together, they threw a cloak over the mirror. They 
+trapped him in the Amber Prison, a golden stillness where he can reflect nothing to no one. 
+
+
+
+Now he sits in a palace of beasts, a silent man in a silent room. Some say he fled. Some say he is
+dead. But I tell you: the mirror is not broken. It is covered. And a land that forgets how to see 
+itself clearly is a land that will walk, eyes shut, into the waiting thorns. To free Mangara is not
+to rescue a man. It is to wipe the dust from the glass, so we might remember what unity looks like.
+
+
+
+ENDBLOCK
+
+
+  _nqQuote[4]
+STARTBLOCK
+Jolrael is the panther of the Mwonvuli Delta - silent, sovereign, needing no pack. Once a noble, 
+she left the courts of Zhalfir for a law older than kings: the law of tooth and claw. The jungle 
+bends to her will, beasts heeds her call. She believed solitude is strength - the panther, that
+hunts alone, never shares the kill. The flaw is that neither does it learn the scent of betrayal.
+
+
+
+The panther rules over all, but even she drinks from the shared river. When Kaervek came, he did
+not come as a rival alpha. He came as a shadow at the watering hole, whispering of hunters just 
+beyond the treeline. 'They plot against your grove,' he sighed. 'They call your wildness savage.'
+To Jolrael, who knew only solitude, an ally felt like salvation. She did not see it was a scorpion.
+
+
+
+So the panther left her grove. She lent her beasts to his wars, her wilderness to his politics. She 
+thought she was protecting her domain, but instead she was giving it to Kaervek. When they turned 
+on Mangara, she told herself it was necessity - it was the strong culling the naive. But with each 
+act of violence, her jungle grew quieter, and the river she shared now tasted of ash and ambition.
+
+
+
+Now she still rules over her kingdom of tooth and claw, but Kaervek's poison flows through each of 
+her decisions. The panther who feared a collar now wears one and mistakes it for a crown. After 
+that dark aliance, Jolrael and the people of Zhalfir are even more apart, but her true tragedy is
+that, in her solitude, she forgot: the only thing more dangerous than an enemy is the wrong friend.
+
+
+
+ENDBLOCK
+
+
+  _nqQuote[5]
+STARTBLOCK
+There is a place where the sky is a wound and the ground hungers. They call it Rath. Its soil is a
+hungry metal called flowstone, flowing like mud and hardening like bone at its master's will. It is 
+forged as a testing ground, a blueprint, to fulfill the purposes of The Ineffable, a crazy god we 
+cannot even name. Rath is made to be stitched onto a real world - our world - like a second skin.
+
+
+
+Its master is Volrath, the Evincar. He is the needle. Rath is his thread. He sculpts the flowstone 
+into spikes for rebels, mazes for the hopeful. He made cruelty a science. He has already practiced
+his art: Volrath kidnaps and traps in Rath creatures from all across different worlds, making them
+exhibits in his gallery of despair; he tore the Skyshroud forest and planted it over the Rootwater. 
+
+
+
+He split souls into Shadows and now they wander in the edge of reality. Why does the weaver let a
+thread fray? To test the strength of the material. To find the flaw before the final tapestry is
+woven. Volrath does not fear rebellion. He cultivates it. It is the final variable in his tests. 
+Can a trapped spirit still dream of freedom? Can hope survive in a world designed to crush it? 
+
+
+
+These are not questions of morality to Volrath - they are of engineering. And his final experiment
+is ready. His great work, the 'Overlay,' is complete. He will pull the stitch, and our sun will be
+his red eye. Our rivers will run with flowstone. Our children will be his next batch of clay. It is 
+not an invasion of armies, but an erasure. Volrath will not conquer Jamuraa; he will replace it.
+
+
+
+ENDBLOCK
+
+
+  _nqQuote[6]
+STARTBLOCK
+Kaervek was a shark who smelled blood in the water. When Teferi's island vanished from time, the 
+tremor rippled across the seas. Kaervek felt it - a wound in the world. He sailed to the Chaza
+Isles, expecting a prize. He found only a barren rock, a scar where power had been. But he looked 
+west and saw Jamuraa. His true prize was not a thing, but a situation: a continent with no ruler.
+
+
+
+He arrived not as a conqueror, but as a guest. He watched, and saw a fractured land, the nobles 
+squabbling over meaningless titles. But he also saw Mangara, the peacemaker, begin to mend the 
+cracks with words and treaties. To Kaervek's dismay, the people listened. They called him wise.
+They made Mangara king of Zhalfir. Kaervek saw his own ambitions fading in that unwanted light.
+
+
+
+But he also saw Jolrael. The Empress of Beasts, mighty in her jungle, naive to the world beyond it.
+She understood only the hunt, not the trap. Kaervek became her shadow, her confidant. He alerted
+that Mangara's peace was a threat. If all tribes were united, they'd plunder her domains. Thus, it 
+was Jolrael's beasts that ambushed Mangara. It was her magic that sealed him in the Amber Prison.
+
+
+
+Now, Kaervek rules over not only the spirits of the dead, but also Jolrael's beasts. He holds no 
+scepter, sits on no throne - he does not need any of that. The peacemaker is frozen, the Empress
+is his instrument, and the land fears the chaos he steers. His power is not in a crown, but in the 
+absence of one. Kaervek is the shark that smelled blood and now swims in waters he made murkier.
+
+
+
+ENDBLOCK
+
+
+  _nqQuote[7]
+STARTBLOCK
+From the north came Zirilan of the Claw, Shepherd of Wyrms, following a trail of fire. The dragons
+of Shiv grew restless. When a great viashivan, a god of scales and fury, crossed the sea to Jamuraa, 
+Zirilan knew it was no migration. He followed. He understood: the dragon had smelled a rival. Not a
+monster, but a sickness. No! A place! A place called Rath, a blight of oil and screaming metal.
+
+
+
+This was Zirilan's choice, and his shame. He chose his side: 'Better the dragon we know, than the
+rusty plague we do not.' So he joined the dragon in that battle. They scorched the land clean of 
+Rath's blight. But fire does not choose its fuel. Villages caught in the crossfire burned. Fields 
+became ash. The dragon's wrath and the invader's poison looked, to a farmer, exactly the same.  
+
+
+
+He is not our guardian against Rath. He is the warden of a greater monster, fighting a war on a
+map that ignores our homes. He accepts our hatred as part of the toll. He fights out of duty to
+a brutal, natural law, not for our gratitude. He would rather be called a villain and see the true
+enemy burn, than be hailed a hero and watch the world be consumed by a quieter, colder, evil.
+
+
+
+So when you see the shadow of wings and smell brimstone on the wind, understand you are not 
+before a savior he thinks him to be. You are before a soldier in an impossible war, who has 
+decided that saving the land is worth breaking it. He fights for a future that may have no place
+for us, because the alternative, Zirilan ponders, is a future with no place for anything at all.
+
+
+
+ENDBLOCK
+
+
+  _nqQuote[8]
+STARTBLOCK
+There was a man whose family was slain by raiders. He sought the Emberwilde Djinn and demanded
+the power to revenge them. The Djinn agreed. He hunted the raiders and burned their camp. He did 
+not stop. He saw betrayal in every hesitation, an enemy in every stranger. His village, fearing his
+flame, shut its gates. He burned them too. In the end, he became ember in a world of his own ash.
+
+
+
+The Emberwilde Djinn lives in the heart of the baking dunes, where the air shimmers like a mirage.
+He is not a creature, but a consequence - the desert's own stored fury. He appears as a pillar of
+living flame, whispering with the voice of cracking stone. Men seek him with a heart full of ash,
+seeking a fire to match their rage. They ask for a weapon. The Djinn gives them more - a forge.
+
+
+
+He does not simply grant you a torch to burn your enemy. He turns you into wildfire. Your anger
+becomes fuel, your purpose becomes the spark. Your sight sharpens, seeing only the dry tinder of
+your foe's life. Your breath heats, your words scald. What begins as righteous fury soon burns away
+all else - patience, mercy, memory of what you fight for. You become a blaze with no off-switch.
+
+
+
+So if your path takes you across the shimmering wastes and a pillar of heat calls your name, ask
+yourself: do you seek justice, or do you seek an end? The fire that warms also consumes. The Djinn
+does not judge your cause; it only answers your heart's heat. And a heart that wishes only to burn
+will find it was granted its own wish, until nothing remains - not even itself - to feel the warmth.
+
+
+
+ENDBLOCK
+
+
+  _nqQuote[9]
+STARTBLOCK
+In the deep shadows of the Uktabi, where light falls in broken coins, you may find a child. His
+laugh is a stream's giggle, his eyes wide as forest pools. He will hold out a fistful of berries.
+'A trade?' he asks, voice like rustling leaves. The people of the coast, the sharp traders of
+Suq'Ata, see a simple forest child. They see an easy mark. This is the first step into its snare.
+
+
+
+For the Neetletooth Djinn is the forest's merchant. He deals not in lies, but in lopsided bargains.
+He will trade you a cool drink for the memory of your first love. A path home for the name of your
+unborn child. You get what you ask for, yes. But the price is always a piece of your story, or a
+sliver of your soul. The deal feels fair until you realize the hollow where something used to be.
+
+
+
+The beasts of the jungle know better. The leopard gives him a wide berth. The elephant spits on the
+ground when his name is mentioned. They do not bargain with him, for they understand the oldest
+economy: you take only what the forest gives freely. To trade with the Djinn is to believe that the
+jungle is a market, not a home. They know that a forest seen that way will always collect its debt.
+
+
+
+So if you walk the Uktabi and hear a child's laugh, remember: the most dangerous creatures are
+not those that roar, but those that make you think you are the clever one. Close your purse.
+Keep your name. Refuse all his gifts. Do not answer any of his inquiries. And offer him nothing
+but a nod before walking on, for the only way to win a game against him is by refusing to play.
+
+
+
+ENDBLOCK
+
+
+  _nqQuote[10]
+STARTBLOCK
+On the floating city of the dead, Aku, among tombs of forgotten kings, walks a guardian. He
+appears as a wisp, as a sigh in stone corridors. He is the Aku Djinn, keeper of the final
+threshold. Men seek him for one reason: to call back what the river has taken. He can do this.
+But he is a guardian, not a thief. For every soul he pulls back, the balance demands another.
+
+
+
+Do not think him cruel. His is the cruelty of a locked gate. He must wear the mask of a spiteful
+spirit to turn away the merely curious, the greedy who would trade a stranger's breath for their
+own gain. His true face is duty, etched in sorrow. Every miracle is a transaction written in a
+ledger of souls. Ask for a life? A life is given, another is taken - never the one you expect.
+
+
+
+When Kaervek demanded power over death, the Djinn did not refuse. He listened to the heart of the
+wish - the desire for an obedient kingdom - and granted it with flawless logic. And as the tale
+goes, Mangara, from his amber prison, whispered to him: 'Your arrogance amazes me, Kaervek. Did
+you not know the price you would pay?' Indeed, Kaervek rules now, but over a silent court.
+
+
+
+The dead, as Kaervek once boasted, 'ask fewer questions.' The guardian did not punish him. He
+fulfilled the wish. So if you stand before the tomb-city, hearing promises on the dry wind,
+remember this: some doors are locked for a reason. To ask the keeper to open it is to ask for
+someone else to pay the toll. True strength is not in defying death, but in honoring life.
+
+
+ENDBLOCK
+
+
+  _nqQuote[11]
+STARTBLOCK
+In the sunless deep, where light is a memory, a palace glows. Its towers are spun from pearl, its
+halls paved with abalone, its gardens bloom with bioluminescent flowers. It is the court of the
+Benthic Djinn, the most beautiful lie in the ocean. He offers riches to the poor,  peace to the
+troubled, rest to the weary. Not all that glitters is gold? Here, nothing that glitters is real.
+
+
+
+His gifts are not blessings, but exchanges. For every pearl he places in your hand, he takes a
+piece of your purpose. For every soothing song, he dulls a memory of the surface sun. You grow
+comfortable in the gentle pressure, in the silent luxury, until you forget you must swim upward.
+So his palace is a gilded cage with no doors, because you eventually stop looking for one.
+
+
+
+There was a ship's captain, drowning in debt and disgrace. He dove to end it all, but found the
+glowing palace instead. The Djinn gave him a crown and a throne. 'Rule here, forget the world
+above.' The captain accepted. Years later, another diver found him, enthroned, eyes blank, smiling
+softly. He had not aged but ceased to be, becoming just another piece in the Djinn's collection.
+
+
+
+So if you sink into the dark and see a light that promises everything, remember: the brightest lure
+catches the deepest fish. The Benthic Djinn does not steal your soul; he decorates it until you no
+longer recognize it. Turn away from the glow. Endure the dark. Swim for the true, distant light of
+the sun. For the only thing worse than drowning is choosing to live in a beautiful, breathing coffin.
+
+
+
+ENDBLOCK
