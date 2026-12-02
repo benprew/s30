@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	_ "image/png"
+	"io/fs"
 	"strings"
 	"testing"
 
@@ -97,6 +98,15 @@ func TestBuiltInJamuraaModActivation(t *testing.T) {
 		{"art/screens/start/Title.pic.png", 640, 480},
 		{"art/screens/start/Menu2-Norm.pic.png", 164, 413},
 		{"art/screens/city/City.png", 512, 280},
+		{assets.PathLandtile, 1236, 102},
+		{assets.PathLand, 1025, 1474},
+		{assets.PathLand2, 1025, 1474},
+		{assets.PathSland, 1025, 1474},
+		{assets.PathSland2, 1025, 1474},
+		{assets.PathCstline, 408, 1092},
+		{assets.PathRoads, 1230, 204},
+		{assets.PathCities1, 1230, 820},
+		{assets.PathCastles1, 618, 1854},
 		{"art/rogues/MPS_Arzakon.png", 138, 170},
 		{"art/screens/duel/Terr_Blackpict.pic.png", 0, 0},
 	}
@@ -104,6 +114,13 @@ func TestBuiltInJamuraaModActivation(t *testing.T) {
 		raw, readErr := assets.ReadFile(tc.path)
 		if readErr != nil {
 			t.Fatalf("ReadFile(%s): %v", tc.path, readErr)
+		}
+		base, baseErr := fs.ReadFile(assets.BaseFS(), tc.path)
+		if baseErr != nil {
+			t.Fatalf("read base image %s: %v", tc.path, baseErr)
+		}
+		if bytes.Equal(raw, base) {
+			t.Errorf("Jamuraa uses the base image for %s", tc.path)
 		}
 		img, _, decErr := image.Decode(bytes.NewReader(raw))
 		if decErr != nil {
