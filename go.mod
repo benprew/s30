@@ -4,11 +4,12 @@ go 1.27.4
 
 require (
 	github.com/BurntSushi/toml v1.5.0
-	github.com/benprew/mage-go v1.2.2
+	github.com/benprew/mage-go v1.3.0
 	github.com/hajimehoshi/ebiten/v2 v2.10.2
 	github.com/klauspost/compress v1.20.2
 	github.com/tanema/gween v0.0.0-20250522035225-e874ee3ae01a
 	golang.org/x/image v0.45.0
+	golang.org/x/sys v0.49.0
 )
 
 require (
@@ -22,6 +23,5 @@ require (
 	github.com/jfreymuth/vorbis v1.0.2 // indirect
 	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef // indirect
 	golang.org/x/sync v0.24.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
 )
