@@ -37,11 +37,6 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - uses: astral-sh/setup-uv@v7
-
-      - name: Download and process card images
-        run: uv run python utils/download_card_images.py assets/card_info/scryfall_cards.json.zst
-
       - uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
@@ -75,7 +70,6 @@ jobs:
           mkdir -p ./mobile/android/s30
           go run github.com/hajimehoshi/ebiten/v2/cmd/ebitenmobile@v2.10.2 bind \
             -target android \
-            -tags embedded_card_images \
             -ldflags "-X github.com/benprew/s30/game/version.Current=${ANDROID_VERSION_NAME} -X github.com/benprew/s30/game/updates.PublicKey=${UPDATE_PUBLIC_KEY}" \
             -javapkg com.throwingbones.s30 \
             -o ./mobile/android/s30/s30.aar \

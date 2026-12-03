@@ -28,11 +28,6 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - uses: astral-sh/setup-uv@v7
-
-      - name: Download and process card images
-        run: uv run python utils/download_card_images.py assets/card_info/scryfall_cards.json.zst
-
       - name: Ensure dependencies
         run: go mod download
 
@@ -41,7 +36,6 @@ jobs:
           mkdir -p ./mobile/ios/s30
           go run github.com/hajimehoshi/ebiten/v2/cmd/ebitenmobile@v2.10.2 bind \
             -target ios \
-            -tags embedded_card_images \
             -ldflags "-X github.com/benprew/s30/game/version.Current=${IOS_VERSION_NAME}" \
             -o ./mobile/ios/s30/Mobile.xcframework \
             ./mobile

@@ -13,24 +13,7 @@ permissions:
   contents: write
 
 jobs:
-  card-images:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: astral-sh/setup-uv@v7
-
-      - name: Download and process card images
-        run: uv run python utils/download_card_images.py assets/card_info/scryfall_cards.json.zst
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: card-images
-          path: assets/art/cardimages.zip
-          retention-days: 1
-
   build:
-    needs: card-images
     strategy:
       matrix:
         include:
@@ -73,11 +56,6 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: card-images
-          path: assets/art
-
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -92,7 +70,7 @@ jobs:
           test -n "$UPDATE_PUBLIC_KEY" || { echo 'Set the UPDATE_PUBLIC_KEY repository variable' >&2; exit 1; }
           MACOSX_DEPLOYMENT_TARGET=12.0 CGO_ENABLED=1 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build -trimpath \
             -ldflags "-X github.com/benprew/s30/game/version.Current=${S30_VERSION} -X github.com/benprew/s30/game/updates.PublicKey=${UPDATE_PUBLIC_KEY}" \
-            -tags embedded_card_images -o ${{ matrix.artifact }}
+            -o ${{ matrix.artifact }}
 
       - name: Build update helper
         if: matrix.goos != 'darwin'

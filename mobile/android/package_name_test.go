@@ -183,13 +183,11 @@ func TestGitHubActionsUseNode24Runtimes(t *testing.T) {
 			"actions/setup-go@v6",
 			"actions/setup-java@v5",
 			"android-actions/setup-android@v4",
-			"astral-sh/setup-uv@v7",
 			"gradle/actions/setup-gradle@v5",
 		},
 		"../../.github/workflows/release.yml": {
 			"actions/checkout@v5",
 			"actions/setup-go@v6",
-			"astral-sh/setup-uv@v7",
 		},
 	}
 

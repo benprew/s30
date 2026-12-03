@@ -42,7 +42,6 @@ func TestIOSPackageName(t *testing.T) {
 		},
 		"../../.github/workflows/ios.yml": {
 			"-target ios",
-			"-tags embedded_card_images",
 			"Mobile.xcframework",
 			"s30.xcodeproj",
 			"s30_ios.ipa",
@@ -108,13 +107,11 @@ func TestGitHubActionsUseNode24Runtimes(t *testing.T) {
 		"../../.github/workflows/ios.yml": {
 			"actions/checkout@v5",
 			"actions/setup-go@v6",
-			"astral-sh/setup-uv@v7",
 			"actions/upload-artifact@v7",
 		},
 		"../../.github/workflows/release.yml": {
 			"actions/checkout@v5",
 			"actions/setup-go@v6",
-			"astral-sh/setup-uv@v7",
 		},
 	}
 
