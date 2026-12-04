@@ -203,3 +203,112 @@ func TestNewLevelWithSeedBuildsTerrainObjectsAndTransitions(t *testing.T) {
 		t.Fatalf("generated features: cities=%d roads=%d transitions=%d decorated=%d", cities, roads, transitions, decoratedTiles)
 	}
 }
+
+func TestRetainMainLandmassDropsPeninsulaCutOffByDiagonalWater(t *testing.T) {
+	bands := make([][]TerrainBand, 6)
+	for y := range bands {
+		bands[y] = make([]TerrainBand, 6)
+		for x := range bands[y] {
+			bands[y][x] = TerrainBandWater
+		}
+	}
+
+	// Main continent around center (3, 3) and surrounding edge-connected tiles.
+	bands[3][3] = TerrainBandPlains
+	bands[4][3] = TerrainBandPlains
+	bands[4][4] = TerrainBandPlains
+	// Peninsula at (3, 1) and (3, 0): only touches (3, 3) via {0, -2} across water row y=2.
+	bands[1][3] = TerrainBandPlains
+	bands[0][3] = TerrainBandPlains
+
+	retainMainLandmass(bands)
+
+	if bands[3][3] == TerrainBandWater {
+		t.Fatal("expected mainland center to remain land")
+	}
+	if bands[1][3] != TerrainBandWater || bands[0][3] != TerrainBandWater {
+		t.Fatalf("expected isolated peninsula to be removed, got (3,1)=%v (3,0)=%v", bands[1][3], bands[0][3])
+	}
+}
+
+func TestGeneratedLandmarksAreWalkableFromMainland(t *testing.T) {
+	for seed := int64(1); seed <= 100; seed++ {
+		level := createTestLevel(47, 63)
+		level.TileWidth = 206
+		level.TileHeight = 102
+		level.GenerationSeed = seed
+
+		bands := generateTerrainBands(level.W, level.H, seed)
+		validLocations := level.mapTerrainTypes(bands)
+		level.placeCastles(seed+1, nil, nil, nil, nil, nil)
+		level.placeCities(validLocations, nil, 35, 6, rand.New(rand.NewSource(seed+2)))
+		level.placeDungeons(5, 3, seed+3, nil)
+
+		start, ok := landBandNearestCenter(bands)
+		if !ok {
+			t.Fatalf("seed %d: no mainland start tile found", seed)
+		}
+
+		tileStripCenter := func(p image.Point) image.Point {
+			return image.Point{
+				X: p.X*level.TileWidth + (p.Y%2)*(level.TileWidth/2) + level.TileWidth/2,
+				Y: p.Y*(level.TileHeight/2) + level.TileHeight/4,
+			}
+		}
+
+		walkable := map[image.Point]bool{start: true}
+		queue := []image.Point{start}
+		for len(queue) > 0 {
+			cur := queue[0]
+			queue = queue[1:]
+			curPx := tileStripCenter(cur)
+			for _, dir := range walkableDirections(cur.Y) {
+				next := cur.Add(dir)
+				if walkable[next] {
+					continue
+				}
+				tile := level.Tile(next)
+				if tile == nil || tile.TerrainType == TerrainWater {
+					continue
+				}
+				nextPx := tileStripCenter(next)
+				blocked := false
+				for step := 1; step < 8; step++ {
+					pt := image.Point{
+						X: curPx.X + (nextPx.X-curPx.X)*step/8,
+						Y: curPx.Y + (nextPx.Y-curPx.Y)*step/8,
+					}
+					if level.IsWaterAtPixel(pt) {
+						blocked = true
+						break
+					}
+				}
+				if blocked {
+					continue
+				}
+				walkable[next] = true
+				queue = append(queue, next)
+			}
+		}
+
+		for y := 0; y < level.H; y++ {
+			for x := 0; x < level.W; x++ {
+				pos := image.Point{X: x, Y: y}
+				tile := level.Tile(pos)
+				if tile.IsCity() && !walkable[pos] {
+					t.Fatalf("seed %d: city %q at %v is not reachable on foot", seed, tile.City.Name, pos)
+				}
+			}
+		}
+		for _, castle := range level.Castles {
+			if !walkable[castle.MapTile] {
+				t.Fatalf("seed %d: castle %q at %v is not reachable on foot", seed, castle.Name, castle.MapTile)
+			}
+		}
+		for _, dungeon := range level.Dungeons {
+			if !walkable[dungeon.MapTile] {
+				t.Fatalf("seed %d: dungeon %q at %v is not reachable on foot", seed, dungeon.Name, dungeon.MapTile)
+			}
+		}
+	}
+}
