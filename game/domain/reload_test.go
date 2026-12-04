@@ -276,7 +276,23 @@ names = ["Test Crypt"]
 	}
 }
 
-func TestWorldConfigIncludeSetsAppliedOnReload(t *testing.T) {
+func TestBaseCampaignFiltersReprintedArtwork(t *testing.T) {
+	allowedSets := makeLowerSet(WorldCfg.Cards.IncludeSets)
+	for _, name := range []string{"Mountain", "Stone Rain"} {
+		card := FindCardByName(name)
+		if card == nil || len(card.Artworks) == 0 {
+			t.Fatalf("%s has no artwork", name)
+		}
+		for _, art := range card.Artworks {
+			if !allowedSets[art.SetID] {
+				t.Errorf("%s has a printing from %q outside the base campaign", name, art.SetID)
+				break
+			}
+		}
+	}
+}
+
+func TestWorldConfigSetFiltersAppliedOnReload(t *testing.T) {
 	resetDomainAfterTest(t)
 
 	atqWorld := `
@@ -303,7 +319,8 @@ postfixes = ["Hold"]
 [dungeons]
 names = ["Koilos"]
 [cards]
-include_sets = ["atq"]
+include_sets = ["atq", "4ed"]
+exclude_sets = ["4ED"]
 `
 	assets.SetActiveFS(assets.NewLayeredFS(
 		assets.Layer{FS: fstest.MapFS{assets.PathWorldTOML: {Data: []byte(atqWorld)}}},
@@ -311,26 +328,58 @@ include_sets = ["atq"]
 	))
 
 	if err := Reload(ReloadOptions{}); err != nil {
-		t.Fatalf("Reload with world.toml include_sets: %v", err)
+		t.Fatalf("Reload with world.toml set filters: %v", err)
 	}
-	if factory := FindCardByName("Mishra's Factory"); factory == nil || factory.Availability != AvailabilityEnabled {
+	factory := FindCardByName("Mishra's Factory")
+	if factory == nil || factory.Availability != AvailabilityEnabled {
 		t.Fatalf("Mishra's Factory availability = %v, want Enabled", factory)
 	}
-	if bolt := FindCardByName("Lightning Bolt"); bolt == nil || bolt.Availability != AvailabilityDisabled {
-		t.Fatalf("Lightning Bolt availability = %v, want Disabled outside atq", bolt)
+	if len(factory.Artworks) != 4 {
+		t.Errorf("Mishra's Factory has %d printings, want 4", len(factory.Artworks))
 	}
-	if mountain := FindCardByName("Mountain"); mountain == nil || mountain.Availability != AvailabilityEnabled {
-		t.Fatalf("Mountain availability = %v, want Enabled basic land", mountain)
+	for _, art := range factory.Artworks {
+		if art.SetID != "atq" {
+			t.Errorf("Mishra's Factory has a printing from %q, want only Antiquities", art.SetID)
+		}
+	}
+	if bolt := FindCardByName("Lightning Bolt"); bolt == nil || bolt.Availability != AvailabilityDisabled {
+		t.Error("Lightning Bolt should be disabled when all included printings are excluded")
+	}
+	if mountain := FindCardByName("Mountain"); mountain == nil || mountain.Availability != AvailabilityEnabled || len(mountain.Artworks) == 0 {
+		t.Errorf("Mountain = %v, want an enabled basic land with fallback artwork", mountain)
 	}
 
-	// Explicit ReloadOptions.Cards.IncludeSets overrides world.toml include_sets.
 	if err := Reload(ReloadOptions{
-		Cards: CardFilterOptions{IncludeSets: []string{"leb"}},
+		Cards: CardFilterOptions{
+			IncludeSets:     []string{"mir"},
+			Enable:          []string{"Lightning Bolt"},
+			DungeonTreasure: []string{"Sol Ring"},
+		},
 	}); err != nil {
 		t.Fatalf("Reload with override include_sets: %v", err)
 	}
-	if bolt := FindCardByName("Lightning Bolt"); bolt == nil || bolt.Availability != AvailabilityEnabled {
-		t.Fatalf("Lightning Bolt availability after override = %v, want Enabled", bolt)
+	stoneRain := FindCardByName("Stone Rain")
+	if stoneRain == nil || stoneRain.Availability != AvailabilityEnabled {
+		t.Fatalf("Stone Rain availability after override = %v, want Enabled", stoneRain)
+	}
+	const mirageStoneRain = "mir-194-stone-rain"
+	if got := stoneRain.DefaultArtwork().ID; got != mirageStoneRain || len(stoneRain.Artworks) != 1 {
+		t.Errorf("Stone Rain has %d printings with default %q, want only %q", len(stoneRain.Artworks), got, mirageStoneRain)
+	}
+	if art := stoneRain.Printing("leb-178-stone-rain").Artwork(); art.ID != mirageStoneRain {
+		t.Errorf("Stone Rain artwork for a saved Limited Edition Beta printing = %q, want %q", art.ID, mirageStoneRain)
+	}
+	for _, tc := range []struct {
+		name         string
+		availability CardAvailability
+	}{
+		{"Lightning Bolt", AvailabilityEnabled},
+		{"Sol Ring", AvailabilityDungeonOnly},
+	} {
+		card := FindCardByName(tc.name)
+		if card == nil || card.Availability != tc.availability || len(card.Artworks) == 0 {
+			t.Errorf("%s = %v, want availability %v and fallback artwork", tc.name, card, tc.availability)
+		}
 	}
 }
 

@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"slices"
 	"strings"
 
 	mage "github.com/benprew/mage-go/pkg/mage"
@@ -80,8 +79,7 @@ func DungeonTreasurePool() []*Card {
 	return restricted
 }
 
-// CardFilterOptions controls card pool filtering and availability dispositions
-// during a domain reload.
+// CardFilterOptions sets card availability and artwork filters for a campaign.
 type CardFilterOptions struct {
 	IncludeSets       []string
 	ExcludeSets       []string
@@ -141,11 +139,14 @@ func applyCardFilters(cards []*Card, opts CardFilterOptions) []*Card {
 		}
 
 		avail := AvailabilityEnabled
-		if len(includeSets) > 0 && !cardHasArtworkInSet(c, includeSets) {
-			avail = AvailabilityDisabled
-		}
-		if len(excludeSets) > 0 && cardAllArtworksInSet(c, excludeSets) {
-			avail = AvailabilityDisabled
+		if includeSets != nil || excludeSets != nil {
+			artworks := filterArtworks(c.Artworks, includeSets, excludeSets)
+			// Keep fallback artwork for fixed decks and mod overrides.
+			if len(artworks) > 0 {
+				c.Artworks = artworks
+			} else if includeSets != nil || len(c.Artworks) > 0 {
+				avail = AvailabilityDisabled
+			}
 		}
 		if len(includeRarities) > 0 && !includeRarities[strings.ToLower(c.Rarity)] {
 			avail = AvailabilityDisabled
@@ -187,20 +188,13 @@ func isBasicLandName(name string) bool {
 	return ok
 }
 
-func cardHasArtworkInSet(c *Card, sets map[string]bool) bool {
-	return slices.ContainsFunc(c.Artworks, func(a Artwork) bool {
-		return sets[strings.ToLower(a.SetID)]
-	})
-}
-
-func cardAllArtworksInSet(c *Card, sets map[string]bool) bool {
-	if len(c.Artworks) == 0 {
-		return false
-	}
-	for _, a := range c.Artworks {
-		if !sets[strings.ToLower(a.SetID)] {
-			return false
+func filterArtworks(artworks []Artwork, includeSets, excludeSets map[string]bool) []Artwork {
+	var allowed []Artwork
+	for _, art := range artworks {
+		setID := strings.ToLower(art.SetID)
+		if (includeSets == nil || includeSets[setID]) && !excludeSets[setID] {
+			allowed = append(allowed, art)
 		}
 	}
-	return true
+	return allowed
 }
