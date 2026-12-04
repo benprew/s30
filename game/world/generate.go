@@ -67,38 +67,38 @@ func (l *Level) placeCities(validLocations []image.Point, citySprites [][]*ebite
 		validLocations[i], validLocations[j] = validLocations[j], validLocations[i]
 	})
 
-	for _, loc := range validLocations {
-		if len(placedCities) >= numCities {
-			break // Reached the desired number of cities
-		}
-
-		tile := l.Tile(loc)
-		if tile == nil || tile.IsCastle || tile.IsDungeon {
-			continue
-		}
-
-		// Check distance from already placed cities
-		isValidPlacement := true
-		for _, city := range placedCities {
-			dist := absInt(loc.X-city.X) + absInt(loc.Y-city.Y)
-			if dist <= minDistance {
-				isValidPlacement = false
-				break
+	for currentMinDist := minDistance; len(placedCities) < numCities; currentMinDist-- {
+		for _, loc := range validLocations {
+			if len(placedCities) >= numCities {
+				break // Reached the desired number of cities
 			}
-		}
 
-		if isValidPlacement && !farFrom(loc, castleLocs, minDistance) {
-			isValidPlacement = false
-		}
-		if isValidPlacement && !farFrom(loc, dungeonLocs, max(2, minDistance/2)) {
-			isValidPlacement = false
-		}
+			tile := l.Tile(loc)
+			if tile == nil || tile.IsCity() || tile.IsCastle || tile.IsDungeon {
+				continue
+			}
 
-		if !isValidPlacement {
-			continue
-		}
+			// Check distance from already placed cities
+			isValidPlacement := true
+			for _, city := range placedCities {
+				dist := absInt(loc.X-city.X) + absInt(loc.Y-city.Y)
+				if dist <= currentMinDist {
+					isValidPlacement = false
+					break
+				}
+			}
 
-		if tile != nil {
+			if isValidPlacement && !farFrom(loc, castleLocs, currentMinDist) {
+				isValidPlacement = false
+			}
+			if isValidPlacement && !farFrom(loc, dungeonLocs, max(2, currentMinDist/2)) {
+				isValidPlacement = false
+			}
+
+			if !isValidPlacement {
+				continue
+			}
+
 			tile.suppressTerrainDecorations()
 			cityIdx := deterministicIndex(l.GenerationSeed, loc.X, loc.Y, 12)
 			cityX := cityIdx % 6
@@ -133,6 +133,9 @@ func (l *Level) placeCities(validLocations []image.Point, citySprites [][]*ebite
 
 			tile.City = city
 			placedCities = append(placedCities, loc)
+		}
+		if currentMinDist <= 1 {
+			break
 		}
 	}
 
@@ -221,10 +224,10 @@ func (l *Level) connectCityBFS(start image.Point) []image.Point {
 
 		dirs := Directions[current.Y%2]
 		for _, n := range dirs {
-			neighborPos := image.Point{X: current.X + n.X, Y: current.Y + n.Y}
-			if neighborPos.X < 0 || neighborPos.X >= l.W || neighborPos.Y < 0 || neighborPos.Y >= l.H {
+			if !l.canStepRoad(current, n) {
 				continue
 			}
+			neighborPos := image.Point{X: current.X + n.X, Y: current.Y + n.Y}
 			neighbor := l.Tile(neighborPos)
 			stepCost, passable := roadTravelCost(neighbor)
 			if !passable {
@@ -242,7 +245,29 @@ func (l *Level) connectCityBFS(start image.Point) []image.Point {
 		}
 	}
 
-	panic(fmt.Sprintf("Warning: BFS from %v found no target road or city.\n", start))
+	return nil
+}
+
+func (l *Level) isPassableRoadTile(pos image.Point) bool {
+	t := l.Tile(pos)
+	return t != nil && t.TerrainType != TerrainWater
+}
+
+// canStepRoad ensures road steps never jump across an intervening water channel
+// when stepping vertically (N/S) across a staggered row.
+func (l *Level) canStepRoad(from, dir image.Point) bool {
+	if !l.isPassableRoadTile(from.Add(dir)) {
+		return false
+	}
+	dirs := Directions[positiveMod(from.Y, 2)]
+	switch {
+	case dir.Y == 2:
+		return l.isPassableRoadTile(from.Add(dirs[6])) && l.isPassableRoadTile(from.Add(dirs[7]))
+	case dir.Y == -2:
+		return l.isPassableRoadTile(from.Add(dirs[4])) && l.isPassableRoadTile(from.Add(dirs[5]))
+	default:
+		return true
+	}
 }
 
 func roadTravelCost(tile *Tile) (int, bool) {
