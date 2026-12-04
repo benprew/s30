@@ -77,7 +77,7 @@ func TestGenUniqueCityNamesProducesDistinctNames(t *testing.T) {
 }
 
 func TestPlaceCitiesAssignsUniqueNames(t *testing.T) {
-	for seed := int64(1); seed <= 10; seed++ {
+	for seed := int64(1); seed <= 50; seed++ {
 		level := createTestLevel(47, 63)
 		level.GenerationSeed = seed
 		validLocations := level.mapTerrainTypes(generateTerrainBands(level.W, level.H, seed))

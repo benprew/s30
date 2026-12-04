@@ -232,7 +232,7 @@ func TestRetainMainLandmassDropsPeninsulaCutOffByDiagonalWater(t *testing.T) {
 }
 
 func TestGeneratedLandmarksAreWalkableFromMainland(t *testing.T) {
-	for seed := int64(1); seed <= 30; seed++ {
+	for seed := int64(1); seed <= 100; seed++ {
 		level := createTestLevel(47, 63)
 		level.TileWidth = 206
 		level.TileHeight = 102
