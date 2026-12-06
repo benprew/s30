@@ -4,15 +4,18 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"strings"
 
 	"github.com/benprew/s30/assets"
 	"github.com/benprew/s30/game/domain"
+	"github.com/benprew/s30/game/screens/minimap"
 	"github.com/benprew/s30/game/ui"
 	"github.com/benprew/s30/game/ui/elements"
 	"github.com/benprew/s30/game/ui/fonts"
 	"github.com/benprew/s30/game/ui/imageutil"
 	"github.com/benprew/s30/game/ui/layout"
 	"github.com/benprew/s30/game/ui/screenui"
+	"github.com/benprew/s30/game/world"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -52,6 +55,12 @@ type DuelWinScreen struct {
 	rewardPanelX int
 	rewardPanelY int
 	doneBtn      *elements.Button
+	clueBtn      *elements.Button
+	clueOffer    *domain.Dungeon
+	clueLevel    *world.Level
+	cluePanel    *ebiten.Image
+	cluePanelX   int
+	cluePanelY   int
 	btnSprites   [3]*ebiten.Image
 	continueText string
 	Background   *ebiten.Image
@@ -335,6 +344,122 @@ func (s *DuelWinScreen) SetContinueText(label string) {
 	s.updatePageLabels()
 }
 
+// SetClueOffer attaches a dungeon clue option so the player can trade won cards for a clue.
+func (s *DuelWinScreen) SetClueOffer(d *domain.Dungeon, level ...*world.Level) {
+	if d == nil || d.AllCluesRevealed() {
+		return
+	}
+	s.clueOffer = d
+	if len(level) > 0 {
+		s.clueLevel = level[0]
+	}
+	s.cluePanel, s.cluePanelX, s.cluePanelY = createClueOfferPanel(d, s.clueOfferPanelY())
+	s.clueBtn = elements.NewButtonFromConfig(elements.ButtonConfig{
+		Normal:  s.btnSprites[0],
+		Hover:   s.btnSprites[1],
+		Pressed: s.btnSprites[2],
+		Text:    "Take Dungeon Clue",
+		Font:    winFont(22),
+		ID:      "clue",
+	})
+	s.updatePageLabels()
+}
+
+func (s *DuelWinScreen) clueOfferPanelY() int {
+	if s.rewardPanel != nil {
+		return s.rewardPanelY + s.rewardPanel.Bounds().Dy() + 14
+	}
+	return winChoiceY + domain.CardFullHeight + 18
+}
+
+func (s *DuelWinScreen) hasActiveClueOffer() bool {
+	return s.clueOffer != nil
+}
+
+func (s *DuelWinScreen) takeClueOffer() (screenui.ScreenName, screenui.Screen) {
+	if !s.hasActiveClueOffer() {
+		return s.ReturnScr, s.ReturnScreen
+	}
+	if s.player != nil {
+		for _, owned := range s.reward.OwnedCards {
+			_ = s.player.CardCollection.RemovePrinting(owned, 1, -1)
+		}
+	}
+	d := s.clueOffer
+	clue, _ := d.RevealNextClue(nil)
+	s.clueOffer = nil
+	s.clueBtn = nil
+	s.cluePanel = nil
+	var highlight *domain.ClueType
+	if clue != nil {
+		ct := clue.Type
+		highlight = &ct
+	}
+	return screenui.DungeonClueScr, minimap.NewDungeonClueScreen(d, s.clueLevel, s.ReturnScr, s.ReturnScreen, highlight)
+}
+
+func (s *DuelWinScreen) declineClueOffer() {
+	if s.clueOffer != nil {
+		s.clueOffer.ClueDeprioritized = true
+	}
+}
+
+func createClueOfferPanel(d *domain.Dungeon, panelY int) (*ebiten.Image, int, int) {
+	line1 := fmt.Sprintf("Or trade won cards for %s (%s)", d.Name, d.NextClueOrdinal())
+	line2 := ""
+	if treasures := d.RemainingTreasureCards(); len(treasures) > 0 {
+		names := make([]string, 0, len(treasures))
+		for _, c := range treasures {
+			names = append(names, c.CardName)
+		}
+		line2 = "Treasures: " + strings.Join(names, ", ")
+	}
+
+	font1 := winFont(19)
+	font2 := winFont(16)
+	w1, h1 := text.Measure(line1, font1, 0)
+	w2, h2 := 0.0, 0.0
+	if line2 != "" {
+		w2, h2 = text.Measure(line2, font2, 0)
+	}
+
+	panelW := max(460, int(max(w1, w2)+68))
+	panelH := 54
+	if line2 != "" {
+		panelH = 74
+	}
+	panelX := (winLogicalW - panelW) / 2
+
+	var panelBg *ebiten.Image
+	if plak, err := imageutil.LoadAssetImage(assets.PathDuelWinTextBox); err == nil && plak != nil {
+		b := plak.Bounds()
+		panelBg = imageutil.ScaleImageInd(plak, float64(panelW)/float64(b.Dx()), float64(panelH)/float64(b.Dy()))
+	} else {
+		panelBg = ebiten.NewImage(panelW, panelH)
+		panelBg.Fill(color.RGBA{R: 22, G: 20, B: 36, A: 235})
+		vector.StrokeRect(panelBg, 1, 1, float32(panelW-2), float32(panelH-2), 1.5, color.RGBA{R: 150, G: 185, B: 235, A: 220}, false)
+	}
+
+	y1 := 14.0
+	if line2 == "" {
+		y1 = (float64(panelH) - h1) / 2
+	}
+	opts1 := &text.DrawOptions{}
+	opts1.GeoM.Translate((float64(panelW)-w1)/2, y1)
+	opts1.ColorScale.ScaleWithColor(color.RGBA{R: 235, G: 230, B: 185, A: 255})
+	text.Draw(panelBg, line1, font1, opts1)
+
+	if line2 != "" {
+		opts2 := &text.DrawOptions{}
+		opts2.GeoM.Translate((float64(panelW)-w2)/2, y1+h1+6)
+		opts2.ColorScale.ScaleWithColor(color.RGBA{R: 185, G: 205, B: 235, A: 255})
+		_ = h2
+		text.Draw(panelBg, line2, font2, opts2)
+	}
+
+	return panelBg, panelX, panelY
+}
+
 func (s *DuelWinScreen) updatePageLabels() {
 	if s.doneBtn == nil {
 		return
@@ -342,6 +467,9 @@ func (s *DuelWinScreen) updatePageLabels() {
 	label := "Done"
 	if s.continueText != "" {
 		label = s.continueText
+	}
+	if s.hasActiveClueOffer() {
+		label = "Take Cards"
 	}
 	if s.page+1 < s.pageCount() {
 		label = "Next"
@@ -356,6 +484,19 @@ func (s *DuelWinScreen) updatePageLabels() {
 	s.updateDoneButton()
 }
 
+func (s *DuelWinScreen) styleWinButton(btn *elements.Button, fontFace *text.GoTextFace, buttonW, buttonH, x, y int) {
+	scaleX := float64(buttonW) / float64(s.btnSprites[0].Bounds().Dx())
+	scaleY := float64(buttonH) / float64(s.btnSprites[0].Bounds().Dy())
+	btn.Normal = imageutil.ScaleImageInd(s.btnSprites[0], scaleX, scaleY)
+	btn.Hover = imageutil.ScaleImageInd(s.btnSprites[1], scaleX, scaleY)
+	btn.Pressed = imageutil.ScaleImageInd(s.btnSprites[2], scaleX, scaleY)
+	btn.Bounds = image.Rect(x, y, x+buttonW, y+buttonH)
+	btn.ButtonText.Font = fontFace
+	btn.ButtonText.TextColor = color.White
+	btn.ButtonText.HAlign = elements.AlignCenter
+	btn.ButtonText.VAlign = elements.AlignMiddle
+}
+
 func (s *DuelWinScreen) updateDoneButton() {
 	if s.doneBtn == nil || s.btnSprites[0] == nil {
 		return
@@ -365,23 +506,26 @@ func (s *DuelWinScreen) updateDoneButton() {
 	buttonW := max(260, int(textW+70))
 	buttonH := 42
 
-	scaleX := float64(buttonW) / float64(s.btnSprites[0].Bounds().Dx())
-	scaleY := float64(buttonH) / float64(s.btnSprites[0].Bounds().Dy())
-
-	s.doneBtn.Normal = imageutil.ScaleImageInd(s.btnSprites[0], scaleX, scaleY)
-	s.doneBtn.Hover = imageutil.ScaleImageInd(s.btnSprites[1], scaleX, scaleY)
-	s.doneBtn.Pressed = imageutil.ScaleImageInd(s.btnSprites[2], scaleX, scaleY)
-
-	btnX := (winLogicalW - buttonW) / 2
 	btnY := winChoiceY + domain.CardFullHeight + 40
-	if s.rewardPanel != nil {
+	if s.cluePanel != nil {
+		btnY = s.cluePanelY + s.cluePanel.Bounds().Dy() + 18
+	} else if s.rewardPanel != nil {
 		btnY = s.rewardPanelY + s.rewardPanel.Bounds().Dy() + 32
 	}
-	s.doneBtn.Bounds = image.Rect(btnX, btnY, btnX+buttonW, btnY+buttonH)
-	s.doneBtn.ButtonText.Font = fontFace
-	s.doneBtn.ButtonText.TextColor = color.White
-	s.doneBtn.ButtonText.HAlign = elements.AlignCenter
-	s.doneBtn.ButtonText.VAlign = elements.AlignMiddle
+
+	if s.clueBtn != nil && s.hasActiveClueOffer() {
+		clueTextW, _ := text.Measure(s.clueBtn.ButtonText.Text, fontFace, 0)
+		clueW := max(260, int(clueTextW+60))
+		gap := 24
+		totalW := buttonW + gap + clueW
+		leftX := (winLogicalW - totalW) / 2
+		s.styleWinButton(s.doneBtn, fontFace, buttonW, buttonH, leftX, btnY)
+		s.styleWinButton(s.clueBtn, fontFace, clueW, buttonH, leftX+buttonW+gap, btnY)
+		return
+	}
+
+	btnX := (winLogicalW - buttonW) / 2
+	s.styleWinButton(s.doneBtn, fontFace, buttonW, buttonH, btnX, btnY)
 }
 
 func (s *DuelWinScreen) nextPage() bool {
@@ -406,6 +550,12 @@ func (s *DuelWinScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
 		screen.DrawImage(s.rewardPanel, opts)
 	}
 
+	if s.cluePanel != nil && s.hasActiveClueOffer() {
+		opts := &ebiten.DrawImageOptions{}
+		opts.GeoM.Translate(float64(s.cluePanelX), float64(s.cluePanelY))
+		screen.DrawImage(s.cluePanel, opts)
+	}
+
 	mp := ui.Position()
 
 	start := min(s.page*winCardsPerPage, len(s.cards))
@@ -424,6 +574,9 @@ func (s *DuelWinScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
 
 	if s.doneBtn != nil {
 		s.doneBtn.Draw(screen, &ebiten.DrawImageOptions{}, scale)
+	}
+	if s.clueBtn != nil && s.hasActiveClueOffer() {
+		s.clueBtn.Draw(screen, &ebiten.DrawImageOptions{}, scale)
 	}
 
 	s.drawBonus(screen)
@@ -454,15 +607,25 @@ func (s *DuelWinScreen) Update(W, H int, scale float64) (screenui.ScreenName, sc
 	if s.doneBtn != nil {
 		s.doneBtn.Update(&ebiten.DrawImageOptions{}, scale, W, H)
 	}
+	if s.clueBtn != nil && s.hasActiveClueOffer() {
+		s.clueBtn.Update(&ebiten.DrawImageOptions{}, scale, W, H)
+		if s.clueBtn.IsClicked() || inpututil.IsKeyJustPressed(ebiten.Key2) {
+			nextName, nextScr := s.takeClueOffer()
+			return nextName, nextScr, nil
+		}
+	}
+
+	dismissClick := !s.hasActiveClueOffer() && ui.Click(image.Rect(0, 0, W, H))
 	if (s.doneBtn != nil && s.doneBtn.IsClicked()) ||
 		inpututil.IsKeyJustPressed(ebiten.Key1) ||
 		inpututil.IsKeyJustPressed(ebiten.KeyEscape) ||
 		inpututil.IsKeyJustPressed(ebiten.KeySpace) ||
 		inpututil.IsKeyJustPressed(ebiten.KeyEnter) ||
-		ui.Click(image.Rect(0, 0, W, H)) {
+		dismissClick {
 		if s.nextPage() {
 			return screenui.DuelWinScr, nil, nil
 		}
+		s.declineClueOffer()
 		return s.ReturnScr, s.ReturnScreen, nil
 	}
 

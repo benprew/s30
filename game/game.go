@@ -11,10 +11,10 @@ import (
 	gameaudio "github.com/benprew/s30/game/audio"
 	"github.com/benprew/s30/game/bugreport"
 	"github.com/benprew/s30/game/domain"
-	"github.com/benprew/s30/game/minimap"
 	"github.com/benprew/s30/game/mods"
 	"github.com/benprew/s30/game/save"
 	"github.com/benprew/s30/game/screens"
+	"github.com/benprew/s30/game/screens/minimap"
 	"github.com/benprew/s30/game/ui"
 	"github.com/benprew/s30/game/ui/screenui"
 	"github.com/benprew/s30/game/world"
@@ -78,6 +78,14 @@ func (g *Game) navigate(name screenui.ScreenName) {
 		}
 		g.prevScreen = g.currentScreen
 		g.currentScreen = name
+		if m, ok := g.screenMap[screenui.MiniMapScr].(*minimap.MiniMap); ok {
+			switch name {
+			case screenui.MiniMapScr:
+				m.OpenWorldMap()
+			case screenui.DungeonCluesScr:
+				m.OpenDungeonClues()
+			}
+		}
 	}
 	if g.CurrentScreen() != previous {
 		closeLifecycleScreen(previous)
@@ -250,6 +258,7 @@ func (g *Game) initWorld(level *world.Level) error {
 	g.player = level.Player
 	g.screenMap[screenui.WorldScr] = screens.NewLevelScreen(level)
 	g.screenMap[screenui.MiniMapScr] = m
+	g.screenMap[screenui.DungeonCluesScr] = m
 	g.screenMap[screenui.QuestScrollScr] = screens.NewQuestScrollScreen(level.Player)
 	g.screenMap[screenui.GameMenuScr] = g.gameMenu
 	g.screenMap[screenui.LoadGameScr] = screens.NewLoadGameScreen()
@@ -366,7 +375,7 @@ func (g *Game) Update() error {
 		if menuScr != nil && menuName != screenui.PopScr && menuName != screenui.NoScr {
 			g.screenMap[menuName] = menuScr
 		}
-		if menuName == screenui.LoadGameScr || menuName == screenui.MiniMapScr {
+		if menuName == screenui.LoadGameScr || menuName == screenui.MiniMapScr || menuName == screenui.DungeonCluesScr {
 			g.navigate(menuName)
 		}
 		if menuName == screenui.BugReportScr {
@@ -606,7 +615,7 @@ func fixedScreenBGM(screen screenui.ScreenName) (gameaudio.BGM, bool) {
 	switch screen {
 	case screenui.StartScr:
 		return gameaudio.BGMTitle, true
-	case screenui.WorldScr, screenui.MiniMapScr:
+	case screenui.WorldScr, screenui.MiniMapScr, screenui.DungeonCluesScr, screenui.DungeonClueScr:
 		return gameaudio.BGMCity, true
 	case screenui.DungeonEntryScr, screenui.DungeonScr:
 		return gameaudio.BGMDungeon, true

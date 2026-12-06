@@ -34,6 +34,7 @@ type qrReward struct {
 	title string
 	gold  int
 	cards []*domain.OwnedCard
+	clues []domain.RevealedDungeonClue
 }
 
 func (r qrReward) cardImage(index int) (*ebiten.Image, error) {
@@ -89,17 +90,20 @@ func NewQuestRewardScreen(rewards []domain.DeckQuestReward, city *domain.City, p
 			cards = append(cards, c)
 		}
 		if len(cards) == 0 {
-			qr = append(qr, qrReward{title: r.Quest.Title, gold: r.Reward.Gold})
+			qr = append(qr, qrReward{title: r.Quest.Title, gold: r.Reward.Gold, clues: r.Clues})
 		}
 		for start := 0; start < len(cards); start += qrCardsPerPage {
 			gold := 0
+			var clues []domain.RevealedDungeonClue
 			if start == 0 {
 				gold = r.Reward.Gold
+				clues = r.Clues
 			}
 			end := min(start+qrCardsPerPage, len(cards))
 			qr = append(qr, qrReward{
 				title: r.Quest.Title, gold: gold,
 				cards: cards[start:end],
+				clues: clues,
 			})
 		}
 	}
@@ -168,6 +172,19 @@ func (s *QuestRewardScreen) Draw(screen *ebiten.Image, W, H int, scale float64) 
 				cardX += img.Bounds().Dx() + qrCardGap
 			}
 			y += domain.CardFullMiniHeight + 12
+		}
+		for _, c := range r.clues {
+			if c.Dungeon == nil {
+				continue
+			}
+			clueHeader := elements.NewText(22, fmt.Sprintf("Dungeon Clue: %s", c.Dungeon.Name), s.panelX+60, y)
+			clueHeader.Color = color.RGBA{255, 225, 130, 255}
+			clueHeader.Draw(screen, &ebiten.DrawImageOptions{}, scale)
+			y += qrLineHeight
+			clueLine := elements.NewText(20, "  "+c.Clue.Text, s.panelX+60, y)
+			clueLine.Color = color.RGBA{230, 230, 245, 255}
+			clueLine.Draw(screen, &ebiten.DrawImageOptions{}, scale)
+			y += qrLineHeight
 		}
 		y += 8
 	}

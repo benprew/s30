@@ -19,14 +19,20 @@ type DungeonEntryScreen struct {
 	Dungeon *domain.Dungeon
 	Player  *domain.Player
 	Level   *world.Level
+	Bg      *ebiten.Image
 	Buttons []*elements.Button
 }
 
 func NewDungeonEntryScreen(dungeon *domain.Dungeon, player *domain.Player, level *world.Level) *DungeonEntryScreen {
+	var bg *ebiten.Image
+	if img, err := imageutil.LoadAssetImage(assets.PathDungeonClueBg); err == nil {
+		bg = imageutil.ScaleImage(img, 1.6)
+	}
 	s := &DungeonEntryScreen{
 		Dungeon: dungeon,
 		Player:  player,
 		Level:   level,
+		Bg:      bg,
 	}
 	s.setupButtons()
 	return s
@@ -88,7 +94,11 @@ func (s *DungeonEntryScreen) Update(W, H int, scale float64) (screenui.ScreenNam
 }
 
 func (s *DungeonEntryScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
-	screen.Fill(color.RGBA{R: 12, G: 8, B: 20, A: 255})
+	if s.Bg != nil {
+		screen.DrawImage(s.Bg, &ebiten.DrawImageOptions{})
+	} else {
+		screen.Fill(color.RGBA{R: 12, G: 8, B: 20, A: 255})
+	}
 
 	title := elements.NewText(36, fmt.Sprintf("You stand before %s", s.Dungeon.Name), 50, 80)
 	title.Color = color.White

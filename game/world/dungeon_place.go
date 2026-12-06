@@ -2,11 +2,25 @@ package world
 
 import (
 	"image"
+	"math"
 	"math/rand"
 
 	"github.com/benprew/s30/game/domain"
 	"github.com/hajimehoshi/ebiten/v2"
 )
+
+// dungeonSpriteCoords selects dungeon entrance cells in Locatn03.spr.png.
+// Rows 0 and 2 hold building sprites; rows 1 and 3 hold their matching shadows.
+var dungeonSpriteCoords = [][2]int{
+	{0, 4},
+	{0, 5},
+	{2, 0},
+	{2, 1},
+	{2, 2},
+	{2, 3},
+	{2, 4},
+	{2, 5},
+}
 
 // dungeonColors is the cycle order used when assigning a color to each
 // generated dungeon. We round-robin through the five MTG colors so a small
@@ -50,6 +64,15 @@ func (l *Level) placeDungeons(numDungeons, minDistance int, seed int64, dungeonS
 		diceCardPool = l.Player.GetDuelDeck().NonLandCards()
 	}
 
+	treasurePool := domain.DungeonTreasurePool()
+	if len(treasurePool) > 0 {
+		treasurePool = append([]*domain.Card(nil), treasurePool...)
+		rng.Shuffle(len(treasurePool), func(i, j int) {
+			treasurePool[i], treasurePool[j] = treasurePool[j], treasurePool[i]
+		})
+	}
+	treasureCursor := 0
+
 	for _, loc := range candidates {
 		if len(placed) >= numDungeons {
 			break
@@ -64,24 +87,33 @@ func (l *Level) placeDungeons(numDungeons, minDistance int, seed int64, dungeonS
 		idx := len(placed)
 		color := dungeonColors[idx%len(dungeonColors)]
 		difficulty := randomDungeonDifficulty(rng)
+		var restricted []*domain.Card
+		if treasureCursor < len(treasurePool) {
+			count := min(2+rng.Intn(2), len(treasurePool)-treasureCursor)
+			restricted = append([]*domain.Card(nil), treasurePool[treasureCursor:treasureCursor+count]...)
+			treasureCursor += count
+		}
 		dungeon := domain.GenerateDungeon(domain.DungeonGenOptions{
-			Name:          dungeonName(idx),
-			Difficulty:    difficulty,
-			Color:         color,
-			Theme:         domain.DungeonTheme(idx % 3),
-			NumGoldChests: 2,
-			EnemyPool:     domain.DungeonEnemyPool(color, difficulty),
-			DiceCardPool:  diceCardPool,
-			Seed:          seed + int64(idx),
+			Name:            dungeonName(idx),
+			Difficulty:      difficulty,
+			Color:           color,
+			Theme:           domain.DungeonTheme(idx % 3),
+			RestrictedCards: restricted,
+			NumGoldChests:   2,
+			EnemyPool:       domain.DungeonEnemyPool(color, difficulty),
+			DiceCardPool:    diceCardPool,
+			Seed:            seed + int64(idx),
 		})
 		dungeon.MapTile = loc
+		cityName, dir := l.nearestCityAndDirection(loc)
+		domain.PopulateDungeonClues(dungeon, cityName, dir)
 
 		tile := l.Tile(loc)
 		tile.suppressTerrainDecorations()
 		tile.IsDungeon = true
 		tile.Dungeon = dungeon
 		if dungeonSprites != nil {
-			addDungeonSprites(tile, dungeonSprites, deterministicIndex(l.GenerationSeed, loc.X, loc.Y, 6))
+			addDungeonSprites(tile, dungeonSprites, deterministicIndex(l.GenerationSeed, loc.X, loc.Y, len(dungeonSpriteCoords)))
 		}
 
 		l.Dungeons = append(l.Dungeons, dungeon)
@@ -101,13 +133,61 @@ func randomDungeonDifficulty(rng *rand.Rand) domain.DungeonDifficulty {
 	}
 }
 
-// addDungeonSprites adds a dungeon entrance sprite (and its shadow) to the
-// tile, mirroring the city sprite layout. The sprite sheet is 6 columns × 4
-// rows: rows 0-1 hold dungeon variants, rows 2-3 are the matching shadows.
+// addDungeonSprites adds a dungeon entrance shadow and building sprite to tile.
 func addDungeonSprites(tile *Tile, sheet [][]*ebiten.Image, idx int) {
-	col := idx % 6
-	tile.AddCitySprite(sheet[2][col])
-	tile.AddCitySprite(sheet[0][col])
+	coord := dungeonSpriteCoords[idx%len(dungeonSpriteCoords)]
+	row, col := coord[0], coord[1]
+	tile.AddCitySprite(sheet[row+1][col])
+	tile.AddCitySprite(sheet[row][col])
+}
+
+func (l *Level) nearestCityAndDirection(loc image.Point) (string, string) {
+	targetPx := l.tileCenterPixel(loc)
+	bestName := ""
+	bestDist := math.MaxFloat64
+	var bestPx image.Point
+
+	for y := 0; y < l.H; y++ {
+		for x := 0; x < l.W; x++ {
+			t := l.Tiles[y][x]
+			if t == nil || !t.IsCity() || t.City.Name == "" {
+				continue
+			}
+			cityPx := l.tileCenterPixel(image.Pt(x, y))
+			dist := math.Hypot(float64(targetPx.X-cityPx.X), float64(targetPx.Y-cityPx.Y))
+			if dist < bestDist {
+				bestDist = dist
+				bestName = t.City.Name
+				bestPx = cityPx
+			}
+		}
+	}
+	if bestName == "" {
+		return "", ""
+	}
+	return bestName, compassDirection(bestPx, targetPx)
+}
+
+func (l *Level) tileCenterPixel(loc image.Point) image.Point {
+	if l.TileWidth > 0 && l.TileHeight > 0 {
+		return l.TileToPixel(loc)
+	}
+	return image.Pt(loc.X*206, loc.Y*51)
+}
+
+func compassDirection(from, to image.Point) string {
+	dx := float64(to.X - from.X)
+	dy := float64(to.Y - from.Y)
+	if dx == 0 && dy == 0 {
+		return "Near"
+	}
+	angle := math.Atan2(dy, dx) * 180 / math.Pi
+	if angle < 0 {
+		angle += 360
+	}
+	dirs := [8]string{"East", "Southeast", "South", "Southwest", "West", "Northwest", "North", "Northeast"}
+	sector := int(math.Floor((angle+22.5)/45.0)) % 8
+	return dirs[sector]
 }
 
 func (l *Level) dungeonCandidateTiles() []image.Point {

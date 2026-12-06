@@ -32,6 +32,8 @@ const (
 	// it.
 	GameMenuScr
 	LoadGameScr
+	DungeonCluesScr
+	DungeonClueScr
 )
 
 type Screen interface {
@@ -86,6 +88,10 @@ func ScreenNameToString(sn ScreenName) string {
 		return "GameMenu"
 	case LoadGameScr:
 		return "LoadGame"
+	case DungeonCluesScr:
+		return "DungeonClues"
+	case DungeonClueScr:
+		return "DungeonClue"
 	case QuitScr:
 		return "Quit"
 	default:

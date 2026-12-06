@@ -139,9 +139,10 @@ type Dungeon struct {
 	Enchantment     *Card
 	CardRestriction *CardRestriction
 	RestrictedCards []*Card
-	MapTile         image.Point
-	Cleared         bool
-	Clues           [3]DungeonClue
+	MapTile           image.Point
+	Cleared           bool
+	Clues             [3]DungeonClue
+	ClueDeprioritized bool
 }
 
 func (d *Dungeon) IsCastle() bool {
@@ -262,6 +263,9 @@ func (st *DungeonState) CollectReward(tile *DungeonTile, player *Player) {
 	}
 	tile.Reward = nil
 	tile.Type = DungeonTileEmpty
+	if st.CurrentDungeon != nil {
+		st.CurrentDungeon.UpdateCleared()
+	}
 }
 
 // DefeatEnemy clears a defeated enemy from its tile, turning it back into an

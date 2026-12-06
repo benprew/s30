@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"image"
 	"math/rand"
 	"strings"
 )
@@ -22,6 +23,7 @@ type DeckQuestReward struct {
 	Quest  *Quest
 	Reward QuestReward
 	Cards  []*OwnedCard
+	Clues  []RevealedDungeonClue
 }
 
 // GrantQuestReward applies a reward to the player and returns any cards added
@@ -63,6 +65,7 @@ func (r QuestReward) Description() string {
 		parts = append(parts, fmt.Sprintf("%d %s amulets", r.Amulets, ColorMaskToString(r.AmuletColor)))
 	}
 	parts = appendCount(parts, r.ManaLinks, "a mana link", "%d mana links")
+	parts = appendCount(parts, r.DungeonClues, "a dungeon clue", "%d dungeon clues")
 	if len(parts) == 0 {
 		return "a reward"
 	}
@@ -86,16 +89,39 @@ func RandomSingleReward(progression int, amuletColor ColorMask) QuestReward {
 	if progression < 0 {
 		progression = 0
 	}
-	switch rand.Intn(4) {
+	switch rand.Intn(5) {
 	case 0:
 		return QuestReward{ManaLinks: 1}
 	case 1:
 		return QuestReward{Amulets: 1, AmuletColor: amuletColor}
 	case 2:
 		return QuestReward{Cards: 1, CardColor: ColorAny}
+	case 3:
+		return QuestReward{DungeonClues: 1}
 	default:
 		return QuestReward{Gold: rewardGoldStandardBase + progression*rewardGoldStandardScale}
 	}
+}
+
+// GrantQuestDungeonClues reveals up to count dungeon clues near playerTile.
+// Any clue that cannot be fulfilled pays fallback gold instead.
+func GrantQuestDungeonClues(p *Player, dungeons []*Dungeon, playerTile image.Point, count int) ([]RevealedDungeonClue, int) {
+	var revealed []RevealedDungeonClue
+	fallbackGold := 0
+	for range count {
+		d := PickClueDungeon(dungeons, playerTile, nil)
+		if d == nil {
+			fallbackGold += rewardGoldStandardBase
+			continue
+		}
+		if clue, _ := d.RevealNextClue(nil); clue != nil {
+			revealed = append(revealed, RevealedDungeonClue{Dungeon: d, Clue: *clue})
+		}
+	}
+	if p != nil && fallbackGold > 0 {
+		p.Gold += fallbackGold
+	}
+	return revealed, fallbackGold
 }
 
 // GenerateQuest builds a concrete deck-changing Quest from this template,

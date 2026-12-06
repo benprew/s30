@@ -652,6 +652,8 @@ func (s *WisemanScreen) grantBoon() {
 		s.giveWorldMagicLocation()
 	case domain.BoonBonusCard:
 		s.giveBonusCard()
+	case domain.BoonDungeonClue:
+		s.giveDungeonClue()
 	default:
 		s.loadStory()
 		return
@@ -726,6 +728,51 @@ func (s *WisemanScreen) giveWorldMagicLocation() {
 		fmt.Sprintf("The %s can be found", magic.Name),
 		fmt.Sprintf("in %s.", city.Name),
 	}
+}
+
+func (s *WisemanScreen) giveDungeonClue() {
+	if s.Level == nil {
+		s.loadStory()
+		return
+	}
+	cityPos := image.Point{}
+	if s.City != nil {
+		cityPos = image.Pt(s.City.X, s.City.Y)
+	}
+	d := domain.PickClueDungeon(s.Level.Dungeons, cityPos, nil)
+	if d == nil {
+		s.loadStory()
+		return
+	}
+	clue, count := d.RevealNextClue(nil)
+	if clue == nil {
+		s.loadStory()
+		return
+	}
+
+	var b strings.Builder
+	b.WriteString("I shall tell you of a dungeon that holds valuable spells.\n\n")
+	fmt.Fprintf(&b, "%s (clue %d/3):\n%s", d.Name, count, clue.Text)
+	if treasures := d.RemainingTreasureCards(); len(treasures) > 0 {
+		names := make([]string, 0, len(treasures))
+		for _, c := range treasures {
+			names = append(names, c.CardName)
+		}
+		fmt.Fprintf(&b, "\n\nRumored treasures: %s.", strings.Join(names, ", "))
+	}
+
+	fontFace := &text.GoTextFace{Source: fonts.MtgFont, Size: 24}
+	pages := PaginateText(b.String(), fontFace, wisemanStoryMaxWidth, wisemanMaxStoryHeight)
+	if len(pages) > 0 {
+		s.Pages = make([][]string, len(pages))
+		for i, page := range pages {
+			s.Pages[i] = strings.Split(page, "\n")
+		}
+		s.Page = 0
+		s.TextLines = s.Pages[0]
+		return
+	}
+	s.TextLines = []string{d.Name + ":", clue.Text}
 }
 
 func (s *WisemanScreen) giveBonusCard() {

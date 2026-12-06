@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/benprew/s30/game/domain"
+	"github.com/hajimehoshi/ebiten/v2"
 )
 
 func TestPlaceDungeonsRespectsCount(t *testing.T) {
@@ -128,3 +129,77 @@ func TestPlaceDungeonsCyclesOrdinarySpriteThemes(t *testing.T) {
 		}
 	}
 }
+
+func TestPlaceDungeonsPopulatesCluesAndRestrictedTreasures(t *testing.T) {
+	l := createTestLevel(30, 30)
+	l.Tile(image.Pt(10, 10)).City = &domain.City{Name: "Azar Haven", X: 10, Y: 10}
+
+	l.placeDungeons(5, 3, 99, nil)
+
+	if len(l.Dungeons) != 5 {
+		t.Fatalf("expected 5 dungeons, got %d", len(l.Dungeons))
+	}
+	for _, d := range l.Dungeons {
+		for i, c := range d.Clues {
+			if c.Text == "" {
+				t.Errorf("dungeon %q clue %d has empty text", d.Name, i)
+			}
+			if c.Revealed {
+				t.Errorf("dungeon %q clue %d must start unrevealed", d.Name, i)
+			}
+		}
+		if d.Clues[domain.ClueLocation].Type != domain.ClueLocation {
+			t.Errorf("dungeon %q clue 0 type = %v, want ClueLocation", d.Name, d.Clues[0].Type)
+		}
+		if len(domain.DungeonTreasurePool()) > 0 && len(d.RestrictedCards) == 0 {
+			t.Errorf("dungeon %q should receive restricted treasure cards", d.Name)
+		}
+	}
+}
+
+func TestDungeonCompassDirectionMatchesScreenGeometry(t *testing.T) {
+	origin := image.Pt(1000, 1000)
+	tests := []struct {
+		target image.Point
+		want   string
+	}{
+		{image.Pt(1000, 800), "North"},
+		{image.Pt(1200, 800), "Northeast"},
+		{image.Pt(1200, 1000), "East"},
+		{image.Pt(1200, 1200), "Southeast"},
+		{image.Pt(1000, 1200), "South"},
+		{image.Pt(800, 1200), "Southwest"},
+		{image.Pt(800, 1000), "West"},
+		{image.Pt(800, 800), "Northwest"},
+	}
+	for _, tc := range tests {
+		if got := compassDirection(origin, tc.target); got != tc.want {
+			t.Errorf("compassDirection(%v, %v) = %q, want %q", origin, tc.target, got, tc.want)
+		}
+	}
+}
+
+func TestAddDungeonSpritesPairsSpriteWithShadowRow(t *testing.T) {
+	sheet := make([][]*ebiten.Image, 4)
+	for r := range 4 {
+		sheet[r] = make([]*ebiten.Image, 6)
+		for c := range 6 {
+			sheet[r][c] = ebiten.NewImage(10, 10)
+		}
+	}
+	for idx := range len(dungeonSpriteCoords) {
+		tile := &Tile{}
+		addDungeonSprites(tile, sheet, idx)
+		if len(tile.positionedSprites) != 2 {
+			t.Fatalf("idx %d added %d sprites, want 2", idx, len(tile.positionedSprites))
+		}
+		coord := dungeonSpriteCoords[idx]
+		if tile.positionedSprites[0].Image != sheet[coord[0]+1][coord[1]] {
+			t.Errorf("idx %d first sprite should be shadow row %d col %d", idx, coord[0]+1, coord[1])
+		}
+		if tile.positionedSprites[1].Image != sheet[coord[0]][coord[1]] {
+			t.Errorf("idx %d second sprite should be building row %d col %d", idx, coord[0], coord[1])
+		}
+	}
+}
+

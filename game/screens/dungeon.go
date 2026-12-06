@@ -22,15 +22,16 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
-// Dungeon sprite-sheet layout. Sheets are 12 columns × N rows (N >= 2) of
-// 64×64 cells. The floor diamond sits in the lower portion of each cell
-// (roughly y=24..y=56), with walls extending up into the top portion.
+// Dungeon sprite-sheet layout. Sheets are 12 columns × N rows (N = 4 for dungeons,
+// 5 for castles) of 64×64 cells. The floor diamond sits in the lower half of each cell,
+// with back walls extending upward and front low walls framing the lower rim:
 //
-//	row 1 col 0    → plain floor diamond
-//	row 0 col 8    → treasure chest overlay
-//	row 0 col 9    → scroll / trivia overlay
-//	row 0 col 10   → dice overlay
-//	row 1 col 8    → rocky bedrock (unwalkable)
+//	rows 0 & 2, cols 0..3 / 4..7 → floor + back wall variants (bit 1 = NE wall, bit 2 = NW wall)
+//	rows 1 & 3, cols 1..3 / 5..7 → front low wall overlays (bit 1 = SE wall, bit 2 = SW wall)
+//	row 0 col 8                  → treasure chest overlay
+//	row 0 col 9                  → scroll / trivia overlay
+//	row 0 col 10                 → dice overlay
+//	row 1 col 8                  → solid pillar fill between revealed corridors
 const (
 	dungeonSheetCols    = 12
 	dungeonCellPixels   = 64
@@ -40,8 +41,6 @@ const (
 	dungeonCellScroll   = 9
 	dungeonCellDice     = 10
 	dungeonCellWall     = 8
-	dungeonFloorRow     = 1
-	dungeonFloorCol     = 0
 	dungeonBossRow      = 4
 	dungeonAmbientTicks = 30 * timing.UpdatesPerSecond
 )
@@ -346,7 +345,7 @@ func (s *DungeonScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
 			if gx < 0 || gx >= dw || gy >= dh {
 				continue
 			}
-			s.drawTile(screen, gx, gy, &dungeon.Grid[gy][gx])
+			s.drawTile(screen, dungeon, gx, gy, &dungeon.Grid[gy][gx])
 			if st.Position.X == gx && st.Position.Y == gy {
 				s.drawCharacter(screen, st.Position, s.playerFrames, s.Player.Direction, s.Player.Frame)
 			}
@@ -368,21 +367,42 @@ func loadDungeonBackground() *ebiten.Image {
 	return imageutil.ScaleImage(background, 1.6)
 }
 
-func (s *DungeonScreen) drawTile(screen *ebiten.Image, x, y int, tile *domain.DungeonTile) {
-	if !tile.Seen {
-		return
-	}
-
+func (s *DungeonScreen) drawTile(screen *ebiten.Image, dungeon *domain.Dungeon, x, y int, tile *domain.DungeonTile) {
 	sx, sy := s.tileScreenPos(x, y)
 	opts := &ebiten.DrawImageOptions{}
 	opts.GeoM.Translate(float64(sx), float64(sy))
 
-	floor, overlay := s.spriteFor(tile)
-	if floor != nil {
-		screen.DrawImage(floor, opts)
+	if tile.Type == domain.DungeonTileWall {
+		if shouldDrawWallPillar(dungeon, x, y) {
+			if pillar := s.cell(1, dungeonCellWall); pillar != nil {
+				screen.DrawImage(pillar, opts)
+			}
+		}
+		return
 	}
-	if overlay != nil {
+
+	if !tile.Seen {
+		return
+	}
+
+	bRow, bCol := backWallCell(dungeon, x, y)
+	if base := s.cell(bRow, bCol); base != nil {
+		screen.DrawImage(base, opts)
+	}
+	if fRow, fCol, ok := frontWallCell(dungeon, x, y); ok {
+		if front := s.cell(fRow, fCol); front != nil {
+			screen.DrawImage(front, opts)
+		}
+	}
+	if overlay := s.objectSpriteFor(tile); overlay != nil {
 		screen.DrawImage(overlay, opts)
+	}
+	if tile.Type == domain.DungeonTileEntrance {
+		exitLbl := elements.NewText(13, "Exit", sx, sy+30)
+		exitLbl.Color = color.White
+		exitLbl.HAlign = elements.AlignCenter
+		exitLbl.BoundsW = dungeonCellPixels
+		exitLbl.Draw(screen, &ebiten.DrawImageOptions{}, 1.0)
 	}
 
 	if tile.Type == domain.DungeonTileEnemy {
@@ -438,24 +458,103 @@ func (s *DungeonScreen) tileScreenPos(x, y int) (int, int) {
 	return s.gridLeft + (x-y)*dungeonTileW/2, s.gridTop + (x+y)*dungeonTileH/2
 }
 
-// spriteFor returns the floor sprite and an optional overlay (chest, scroll,
-// dice) to stack on top. Walls render the rocky bedrock in place of a floor.
-func (s *DungeonScreen) spriteFor(tile *domain.DungeonTile) (*ebiten.Image, *ebiten.Image) {
-	if s.sheet == nil {
-		return nil, nil
+func isDungeonWalkable(d *domain.Dungeon, x, y int) bool {
+	if d == nil {
+		return false
 	}
-	floor := s.cell(dungeonFloorRow, dungeonFloorCol)
+	t := d.Tile(image.Pt(x, y))
+	return t != nil && t.IsWalkable()
+}
+
+// backWallMask returns bit 1 when the NE tile (x, y-1) is solid and bit 2 when the NW tile (x-1, y) is solid.
+func backWallMask(d *domain.Dungeon, x, y int) int {
+	mask := 0
+	if !isDungeonWalkable(d, x, y-1) {
+		mask |= 1
+	}
+	if !isDungeonWalkable(d, x-1, y) {
+		mask |= 2
+	}
+	return mask
+}
+
+// frontWallMask returns bit 1 when the SE tile (x+1, y) is solid and bit 2 when the SW tile (x, y+1) is solid.
+func frontWallMask(d *domain.Dungeon, x, y int) int {
+	mask := 0
+	if !isDungeonWalkable(d, x+1, y) {
+		mask |= 1
+	}
+	if !isDungeonWalkable(d, x, y+1) {
+		mask |= 2
+	}
+	return mask
+}
+
+// backWallCell maps (x, y) to one of the four decorated floor+back-wall sprite variants.
+func backWallCell(d *domain.Dungeon, x, y int) (int, int) {
+	mask := backWallMask(d, x, y)
+	variant := (x*7 + y*13) & 3
+	row := 0
+	if variant >= 2 {
+		row = 2
+	}
+	col := mask
+	if variant&1 == 1 {
+		col += 4
+	}
+	return row, col
+}
+
+// frontWallCell maps (x, y) to the front low-wall overlay cell, or ok=false if neither front edge borders a wall.
+func frontWallCell(d *domain.Dungeon, x, y int) (int, int, bool) {
+	mask := frontWallMask(d, x, y)
+	if mask == 0 {
+		return 0, 0, false
+	}
+	col := mask
+	if (x+y)&1 == 1 {
+		col += 4
+	}
+	row := 1
+	if (x*3+y*5)&1 == 1 {
+		row = 3
+	}
+	return row, col, true
+}
+
+// shouldDrawWallPillar reports whether a solid wall tile sits between two or more revealed walkable corridors.
+func shouldDrawWallPillar(d *domain.Dungeon, x, y int) bool {
+	if d == nil {
+		return false
+	}
+	t := d.Tile(image.Pt(x, y))
+	if t == nil || t.Type != domain.DungeonTileWall {
+		return false
+	}
+	revealedNeighbors := 0
+	for _, dir := range [4]image.Point{{0, -1}, {0, 1}, {-1, 0}, {1, 0}} {
+		n := d.Tile(image.Pt(x+dir.X, y+dir.Y))
+		if n != nil && n.Seen && n.IsWalkable() {
+			revealedNeighbors++
+		}
+	}
+	return revealedNeighbors >= 2
+}
+
+// objectSpriteFor returns the item overlay sprite (chest, scroll, or dice) for tile, if any.
+func (s *DungeonScreen) objectSpriteFor(tile *domain.DungeonTile) *ebiten.Image {
+	if s.sheet == nil {
+		return nil
+	}
 	switch tile.Type {
-	case domain.DungeonTileWall:
-		return s.cell(1, dungeonCellWall), nil
 	case domain.DungeonTileTreasure:
-		return floor, s.cell(0, dungeonCellTreasure)
+		return s.cell(0, dungeonCellTreasure)
 	case domain.DungeonTileScroll:
-		return floor, s.cell(0, dungeonCellScroll)
+		return s.cell(0, dungeonCellScroll)
 	case domain.DungeonTileDice:
-		return floor, s.cell(0, dungeonCellDice)
+		return s.cell(0, dungeonCellDice)
 	default:
-		return floor, nil
+		return nil
 	}
 }
 

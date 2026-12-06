@@ -15,32 +15,46 @@ import (
 	"github.com/benprew/s30/game/ui/screenui"
 	"github.com/benprew/s30/game/world"
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
+type miniMapMode int
+
+const (
+	miniMapModeWorld miniMapMode = iota
+	miniMapModeDungeonList
+)
+
 type MiniMap struct {
-	terrainSprite [][]*ebiten.Image
-	frame         *ebiten.Image
-	buttons       []*elements.Button
-	level         *world.Level
-	blinkCounter  int
-	fontFace      *text.GoTextFace
+	terrainSprite  [][]*ebiten.Image
+	frame          *ebiten.Image
+	buttons        []*elements.Button
+	dungeonBoardBg *ebiten.Image
+	boardDoneBtn   *elements.Button
+	boardMapBtn    *elements.Button
+	scrollUpBtn    *elements.Button
+	scrollDownBtn  *elements.Button
+	dungeonThumbs  []*ebiten.Image
+	level          *world.Level
+	blinkCounter   int
+	fontFace       *text.GoTextFace
+	mode           miniMapMode
+	dungeonScroll  int
 }
 
 const (
-	SCALE           = 1.6
-	miniMapFontSize = 14 * SCALE
-	doneButtonID    = "Done"
-	blinkPeriod     = timing.UpdatesPerSecond
-	blinkVisible    = 7 * timing.UpdatesPerSecond / 10
+	SCALE            = 1.6
+	miniMapFontSize  = 14 * SCALE
+	worldMapButtonID = "World Map"
+	dungeonsButtonID = "Dungeons"
+	cityMapButtonID  = "City Map"
+	doneButtonID     = "Done"
+	blinkPeriod      = timing.UpdatesPerSecond
+	blinkVisible     = 7 * timing.UpdatesPerSecond / 10
 )
 
-func NewMiniMap(l *world.Level) *MiniMap {
-	fontFace := &text.GoTextFace{
-		Source: fonts.MtgFont,
-		Size:   miniMapFontSize,
-	}
-
+func loadScaledMiniMapTerrain() [][]*ebiten.Image {
 	rowSpecs := []imageutil.RowSpec{
 		{Count: 48, Width: 13, Height: 13}, // Row 0: terrain
 		{Count: 6, Width: 13, Height: 20},  // Row 1: city/town/castle
@@ -60,6 +74,16 @@ func NewMiniMap(l *world.Level) *MiniMap {
 			scaledTerrain[row][column] = imageutil.ScaleImage(terrain[row][column], SCALE)
 		}
 	}
+	return scaledTerrain
+}
+
+func NewMiniMap(l *world.Level) *MiniMap {
+	fontFace := &text.GoTextFace{
+		Source: fonts.MtgFont,
+		Size:   miniMapFontSize,
+	}
+
+	scaledTerrain := loadScaledMiniMapTerrain()
 
 	frameImg, err := imageutil.LoadAssetImage(assets.PathMiniMapFrame)
 	if err != nil {
@@ -79,28 +103,28 @@ func NewMiniMap(l *world.Level) *MiniMap {
 	}
 
 	buttons[0].ButtonText = elements.ButtonText{
-		Text:      "World Map",
+		Text:      worldMapButtonID,
 		Font:      fontFace,
 		TextColor: color.White,
 		VAlign:    elements.AlignMiddle,
 	}
-	buttons[0].ID = "World Map"
+	buttons[0].ID = worldMapButtonID
 
 	buttons[1].ButtonText = elements.ButtonText{
-		Text:      "Info Map",
+		Text:      dungeonsButtonID,
 		Font:      fontFace,
 		TextColor: color.White,
 		VAlign:    elements.AlignMiddle,
 	}
-	buttons[1].ID = "Info Map"
+	buttons[1].ID = dungeonsButtonID
 
 	buttons[2].ButtonText = elements.ButtonText{
-		Text:      "City Map",
+		Text:      cityMapButtonID,
 		Font:      fontFace,
 		TextColor: color.White,
 		VAlign:    elements.AlignMiddle,
 	}
-	buttons[2].ID = "City Map"
+	buttons[2].ID = cityMapButtonID
 
 	buttons[3].ButtonText = elements.ButtonText{
 		Text:      doneButtonID,
@@ -109,13 +133,33 @@ func NewMiniMap(l *world.Level) *MiniMap {
 		VAlign:    elements.AlignMiddle,
 	}
 	buttons[3].ID = doneButtonID
+
+	boardArt := loadDungeonBoardAssets(fontFace)
+
 	return &MiniMap{
-		terrainSprite: scaledTerrain,
-		frame:         imageutil.ScaleImage(frameImg, SCALE),
-		buttons:       buttons,
-		level:         l,
-		fontFace:      fontFace,
+		terrainSprite:  scaledTerrain,
+		frame:          imageutil.ScaleImage(frameImg, SCALE),
+		buttons:        buttons,
+		dungeonBoardBg: boardArt.boardBg,
+		boardDoneBtn:   boardArt.boardDoneBtn,
+		boardMapBtn:    boardArt.boardMapBtn,
+		scrollUpBtn:    boardArt.scrollUpBtn,
+		scrollDownBtn:  boardArt.scrollDownBtn,
+		dungeonThumbs:  boardArt.thumbs,
+		level:          l,
+		fontFace:       fontFace,
 	}
+}
+
+// OpenWorldMap switches the minimap screen to the overworld map view.
+func (m *MiniMap) OpenWorldMap() {
+	m.mode = miniMapModeWorld
+}
+
+// OpenDungeonClues switches to the Dung_Bd dungeon clues list screen.
+func (m *MiniMap) OpenDungeonClues() {
+	m.mode = miniMapModeDungeonList
+	m.dungeonScroll = 0
 }
 
 func (m *MiniMap) IsFramed() bool {
@@ -125,10 +169,19 @@ func (m *MiniMap) IsFramed() bool {
 func (m *MiniMap) IsOverlay() bool { return true }
 
 func (m *MiniMap) Draw(screen *ebiten.Image, W, H int, scale float64) {
+	if m.mode == miniMapModeDungeonList {
+		m.drawDungeonList(screen, scale)
+		return
+	}
+
 	screen.DrawImage(m.frame, &ebiten.DrawImageOptions{})
 
 	for _, b := range m.buttons {
 		b.Draw(screen, &ebiten.DrawImageOptions{}, 1.0)
+	}
+
+	if m.level == nil {
+		return
 	}
 
 	xref := map[int][2]int{
@@ -142,6 +195,7 @@ func (m *MiniMap) Draw(screen *ebiten.Image, W, H int, scale float64) {
 	options := &ebiten.DrawImageOptions{}
 	city := m.terrainSprite[1][1]
 	castle := m.terrainSprite[1][2]
+	dungeonIcon := m.terrainSprite[3][1]
 	pLoc := m.level.CharacterTile()
 	player := m.terrainSprite[3][0]
 	width := m.terrainSprite[0][0].Bounds().Dx() - 1
@@ -178,6 +232,15 @@ func (m *MiniMap) Draw(screen *ebiten.Image, W, H int, scale float64) {
 				}
 				screen.DrawImage(castle, cOpts)
 			}
+			if col.IsDungeon && col.Dungeon != nil && col.Dungeon.IsVisibleOnMiniMap() {
+				dOpts := &ebiten.DrawImageOptions{}
+				dOpts.GeoM.Concat(opts.GeoM)
+				dOpts.GeoM.Translate(0, -10)
+				if col.Dungeon.Cleared {
+					dOpts.ColorScale.ScaleAlpha(0.4)
+				}
+				screen.DrawImage(dungeonIcon, dOpts)
+			}
 			p := image.Point{X: j, Y: i}
 			if pLoc == p && m.blinkCounter%blinkPeriod < blinkVisible {
 				cOpts := &ebiten.DrawImageOptions{}
@@ -188,7 +251,7 @@ func (m *MiniMap) Draw(screen *ebiten.Image, W, H int, scale float64) {
 		}
 	}
 
-	// draw minimap image overlays (castles & cities)
+	// draw minimap image overlays (castles, cities, and located dungeons)
 	for i, row := range m.level.Tiles {
 		offset := 0
 		if i%2 == 1 {
@@ -221,6 +284,19 @@ func (m *MiniMap) Draw(screen *ebiten.Image, W, H int, scale float64) {
 				castleText.X = -int(textWidth / 2)
 				castleText.Draw(screen, opts, 1.0)
 			}
+			if col.IsDungeon && col.Dungeon != nil && col.Dungeon.IsVisibleOnMiniMap() && col.Dungeon.Name != "" {
+				dungeonLines := strings.ReplaceAll(col.Dungeon.Name, " ", "\n")
+				dungeonText := elements.NewText(miniMapFontSize, dungeonLines, 0, 8)
+				dungeonText.LineSpacing = float64(m.fontFace.Size)
+				textWidth, _ := dungeonText.Measure()
+				dungeonText.X = -int(textWidth / 2)
+				if col.Dungeon.Cleared {
+					dungeonText.Color = color.RGBA{R: 150, G: 150, B: 165, A: 200}
+				} else {
+					dungeonText.Color = color.RGBA{R: 255, G: 215, B: 110, A: 255}
+				}
+				dungeonText.Draw(screen, opts, 1.0)
+			}
 		}
 	}
 }
@@ -237,18 +313,30 @@ func (m *MiniMap) isQuestTarget(cityName string) bool {
 func (m *MiniMap) Update(W, H int, scale float64) (screenui.ScreenName, screenui.Screen, error) {
 	m.blinkCounter = (m.blinkCounter + 1) % blinkPeriod
 
+	if m.mode == miniMapModeDungeonList {
+		return m.updateDungeonList(W, H, scale)
+	}
+
 	options := &ebiten.DrawImageOptions{}
 
 	for i := range m.buttons {
 		b := m.buttons[i]
 		b.Update(options, scale, W, H)
-		if b.ID == doneButtonID && b.IsClicked() {
+		if !b.IsClicked() {
+			continue
+		}
+		switch b.ID {
+		case doneButtonID:
 			return screenui.PopScr, nil, nil
+		case worldMapButtonID, cityMapButtonID:
+			m.OpenWorldMap()
+		case dungeonsButtonID:
+			m.OpenDungeonClues()
 		}
 	}
 
-	if ebiten.IsKeyPressed(ebiten.KeyEscape) {
+	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 		return screenui.PopScr, nil, nil
 	}
-	return screenui.MiniMapScr, nil, nil
+	return screenui.NoScr, nil, nil
 }

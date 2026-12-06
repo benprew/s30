@@ -516,3 +516,51 @@ func TestGeneratedQuestsCarryTitles(t *testing.T) {
 		t.Errorf("defeat quest has no deadline: %d", defeat.DaysRemaining)
 	}
 }
+
+func TestGrantBoonDungeonClue(t *testing.T) {
+	d := &domain.Dungeon{
+		Name:            "Ember Spire",
+		Difficulty:      domain.DungeonDifficultyHard,
+		Color:           domain.ColorRed,
+		MapTile:         image.Pt(5, 6),
+		RestrictedCards: []*domain.Card{{CardName: "Black Lotus"}},
+	}
+	domain.PopulateDungeonClues(d, "Kurkesh Keep", "East")
+
+	city := &domain.City{Name: "Kurkesh Keep", X: 2, Y: 6, WisemanBoon: domain.BoonDungeonClue}
+	level := &world.Level{Dungeons: []*domain.Dungeon{d}}
+	player := &domain.Player{}
+	s := &WisemanScreen{City: city, Player: player, Level: level}
+
+	s.grantBoon()
+
+	if !city.BoonGranted {
+		t.Error("expected BoonGranted to be true")
+	}
+	if !d.HasAnyClue() {
+		t.Error("expected Wiseman dungeon clue boon to reveal a clue")
+	}
+	joined := strings.Join(s.TextLines, " ")
+	if !strings.Contains(joined, "Ember Spire") {
+		t.Errorf("expected dungeon name in wiseman text, got %v", s.TextLines)
+	}
+}
+
+func TestPickBoonIncludesDungeonClueWhenUnrevealedCluesExist(t *testing.T) {
+	d := &domain.Dungeon{Name: "Sunken Vault", Difficulty: domain.DungeonDifficultyEasy, Color: domain.ColorBlue}
+	domain.PopulateDungeonClues(d, "Town", "North")
+	level := &world.Level{Dungeons: []*domain.Dungeon{d}}
+	city := &domain.City{Name: "Town"}
+
+	seenClue := false
+	for range 200 {
+		if pickBoon(city, level) == domain.BoonDungeonClue {
+			seenClue = true
+			break
+		}
+	}
+	if !seenClue {
+		t.Error("expected pickBoon to offer BoonDungeonClue when unrevealed dungeon clues exist")
+	}
+}
+

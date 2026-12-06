@@ -33,7 +33,8 @@ game/
 │   ├── buycards.go     # Card shop
 │   ├── edit_deck.go    # Deck editor with drag-and-drop
 │   ├── wiseman.go      # Info/quest giver
-│   └── random_encounter.go # Special encounters
+│   ├── random_encounter.go # Special encounters
+│   └── minimap/        # Minimap, dungeon clues list, and dungeon clue detail screen
 ├── world/              # World/level generation and management
 │   ├── level.go        # Game world (tiles, enemies, cities, encounters)
 │   ├── tile.go         # Isometric tile with layered sprites
@@ -43,8 +44,6 @@ game/
 │   ├── random_encounters.go # Encounter spawning
 │   ├── spritesheet.go  # Sprite loading from embedded assets
 │   └── errors.go       # Custom error types
-├── minimap/            # Minimap screen
-│   └── minimap.go
 ├── save/               # Save/load game
 │   ├── save.go         # SaveGame/LoadGame functions
 │   └── types.go        # SaveData struct

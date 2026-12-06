@@ -107,3 +107,77 @@ func TestDungeonPointerDirection(t *testing.T) {
 		})
 	}
 }
+
+func TestDungeonWallBitmasksMatchIsometricNeighbors(t *testing.T) {
+	// 3x3 open room surrounded by walls (out of bounds counts as wall).
+	grid := makeWallsForBossTest(3)
+	center := image.Pt(1, 1)
+	grid[center.Y][center.X].Type = domain.DungeonTileEmpty
+	d := &domain.Dungeon{Grid: grid}
+
+	// Surrounded by 4 walls: NE(1,0) and NW(0,1) -> backMask 3; SE(2,1) and SW(1,2) -> frontMask 3.
+	if got := backWallMask(d, 1, 1); got != 3 {
+		t.Fatalf("enclosed tile backWallMask = %d, want 3", got)
+	}
+	if got := frontWallMask(d, 1, 1); got != 3 {
+		t.Fatalf("enclosed tile frontWallMask = %d, want 3", got)
+	}
+
+	// Open NE (1,0) and SE (2,1): only NW (bit 2) and SW (bit 2) remain walls.
+	grid[0][1].Type = domain.DungeonTileEmpty
+	grid[1][2].Type = domain.DungeonTileEmpty
+	if got := backWallMask(d, 1, 1); got != 2 {
+		t.Fatalf("open NE backWallMask = %d, want 2", got)
+	}
+	if got := frontWallMask(d, 1, 1); got != 2 {
+		t.Fatalf("open SE frontWallMask = %d, want 2", got)
+	}
+
+	// Open NW (0,1) and SW (1,2): no adjacent walls left.
+	grid[1][0].Type = domain.DungeonTileEmpty
+	grid[2][1].Type = domain.DungeonTileEmpty
+	if got := backWallMask(d, 1, 1); got != 0 {
+		t.Fatalf("open room backWallMask = %d, want 0", got)
+	}
+	if _, _, ok := frontWallCell(d, 1, 1); ok {
+		t.Fatal("open room should not draw a front wall overlay")
+	}
+}
+
+func TestDungeonBackAndFrontWallCellMapping(t *testing.T) {
+	grid := makeWallsForBossTest(3)
+	grid[1][1].Type = domain.DungeonTileEmpty
+	d := &domain.Dungeon{Grid: grid}
+
+	row, col := backWallCell(d, 1, 1)
+	if (row != 0 && row != 2) || (col != 3 && col != 7) {
+		t.Fatalf("backWallCell(enclosed) = (%d, %d), want row in {0,2} and col in {3,7}", row, col)
+	}
+
+	fRow, fCol, ok := frontWallCell(d, 1, 1)
+	if !ok {
+		t.Fatal("expected front wall overlay on enclosed tile")
+	}
+	if (fRow != 1 && fRow != 3) || (fCol != 3 && fCol != 7) {
+		t.Fatalf("frontWallCell(enclosed) = (%d, %d), want row in {1,3} and col in {3,7}", fRow, fCol)
+	}
+}
+
+func TestShouldDrawWallPillarRequiresTwoRevealedWalkableNeighbors(t *testing.T) {
+	grid := makeWallsForBossTest(3)
+	// Outer wall next to only 1 revealed corridor: do not draw pillar.
+	grid[0][1].Type = domain.DungeonTileEmpty
+	grid[0][1].Seen = true
+	d := &domain.Dungeon{Grid: grid}
+	if shouldDrawWallPillar(d, 1, 1) {
+		t.Fatal("wall with 1 revealed neighbor must not draw bedrock pillar")
+	}
+
+	// Second revealed neighbor makes it an interior pillar between corridors.
+	grid[1][2].Type = domain.DungeonTileEmpty
+	grid[1][2].Seen = true
+	if !shouldDrawWallPillar(d, 1, 1) {
+		t.Fatal("wall with 2 revealed walkable neighbors must draw bedrock pillar")
+	}
+}
+

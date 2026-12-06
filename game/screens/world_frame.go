@@ -197,6 +197,9 @@ func (f *WorldFrame) Update(W, H int, scale float64) (screenui.ScreenName, scree
 		if b.ID == "minimap" && b.IsClicked() {
 			return screenui.MiniMapScr, nil, nil
 		}
+		if b.ID == "dungeon" && b.IsClicked() {
+			return screenui.DungeonCluesScr, nil, nil
+		}
 		if (b.ID == "character" || b.ID == "book") && b.IsClicked() {
 			if am := gameaudio.Get(); am != nil {
 				am.PlayBGM(gameaudio.BGMStatsScreen)

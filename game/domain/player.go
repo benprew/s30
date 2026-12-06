@@ -399,6 +399,12 @@ func (p *Player) RemoveQuest(quest *Quest) {
 // is enough to claim a completed quest. Arriving at a delivery quest's target
 // city fulfills it here, so it pays out in the same visit.
 func (p *Player) RedeemFulfilledQuests(city *City) []DeckQuestReward {
+	return p.RedeemFulfilledQuestsWithDungeons(city, nil, image.Point{})
+}
+
+// RedeemFulfilledQuestsWithDungeons grants every fulfilled quest reward, including
+// dungeon clue rewards drawn from dungeons near playerTile.
+func (p *Player) RedeemFulfilledQuestsWithDungeons(city *City, dungeons []*Dungeon, playerTile image.Point) []DeckQuestReward {
 	var rewards []DeckQuestReward
 	kept := p.ActiveQuests[:0]
 	for _, q := range p.ActiveQuests {
@@ -408,7 +414,14 @@ func (p *Player) RedeemFulfilledQuests(city *City) []DeckQuestReward {
 		}
 		if q.IsFulfilled() {
 			cards := GrantQuestReward(p, q.Reward)
-			rewards = append(rewards, DeckQuestReward{Quest: q, Reward: q.Reward, Cards: cards})
+			reward := q.Reward
+			var clues []RevealedDungeonClue
+			if reward.DungeonClues > 0 {
+				var fallbackGold int
+				clues, fallbackGold = GrantQuestDungeonClues(p, dungeons, playerTile, reward.DungeonClues)
+				reward.Gold += fallbackGold
+			}
+			rewards = append(rewards, DeckQuestReward{Quest: q, Reward: reward, Cards: cards, Clues: clues})
 			continue
 		}
 		kept = append(kept, q)

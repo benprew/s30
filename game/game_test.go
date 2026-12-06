@@ -107,6 +107,8 @@ func TestFixedScreenBGM(t *testing.T) {
 		{screenui.StartScr, gameaudio.BGMTitle},
 		{screenui.WorldScr, gameaudio.BGMCity},
 		{screenui.MiniMapScr, gameaudio.BGMCity},
+		{screenui.DungeonCluesScr, gameaudio.BGMCity},
+		{screenui.DungeonClueScr, gameaudio.BGMCity},
 		{screenui.DungeonEntryScr, gameaudio.BGMDungeon},
 		{screenui.DungeonScr, gameaudio.BGMDungeon},
 	}
@@ -140,6 +142,21 @@ func TestNavigatePopSkipsOverlays(t *testing.T) {
 
 	g.navigate(screenui.GameMenuScr)
 	g.navigate(screenui.MiniMapScr)
+	g.navigate(screenui.PopScr)
+
+	if g.currentScreen != screenui.WorldScr {
+		t.Errorf("currentScreen = %v, want WorldScr", g.currentScreen)
+	}
+}
+
+func TestNavigatePopFromDungeonCluesAfterDetailLandsOnWorld(t *testing.T) {
+	g := newTestGame()
+	g.screenMap[screenui.DungeonCluesScr] = &stubScreen{overlay: true}
+	g.screenMap[screenui.DungeonClueScr] = &stubScreen{overlay: true}
+
+	g.navigate(screenui.DungeonCluesScr)
+	g.navigate(screenui.DungeonClueScr)
+	g.navigate(screenui.DungeonCluesScr)
 	g.navigate(screenui.PopScr)
 
 	if g.currentScreen != screenui.WorldScr {

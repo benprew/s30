@@ -17,7 +17,7 @@ import (
 //go:embed art/screens/world/land/Roads.spr.png
 //go:embed art/screens/world/Advinter1024.pic.png art/screens/world/Worlds.spr.png art/screens/world/Questnew.spr.png
 //go:embed art/screens/world/characters/*.png
-//go:embed art/screens/dungeons/Cavebkgd.pic.png
+//go:embed art/screens/dungeons/Cavebkgd.pic.png art/screens/dungeons/Dung_Bd.pic.png art/screens/dungeons/Clueback.pic.png art/screens/dungeons/Cluebutn.pic.png
 //go:embed art/screens/dungeons/Dungeon1.spr.png art/screens/dungeons/Dungeon2.spr.png art/screens/dungeons/Dungeon3.spr.png
 //go:embed art/screens/dungeons/Dungeonw.spr.png art/screens/dungeons/Dungeonu.spr.png art/screens/dungeons/Dungeonb.spr.png
 //go:embed art/screens/dungeons/Dungeonr.spr.png art/screens/dungeons/Dungeong.spr.png
@@ -32,7 +32,7 @@ import (
 //go:embed art/screens/edit_deck/Dekbar1.pic.png art/screens/edit_deck/Dektile4.pic.png
 //go:embed art/screens/edit_deck/sprite_sheet.png art/screens/edit_deck/sprite_sheet_hover.png art/screens/edit_deck/sprite_sheet_pressed.png
 //go:embed art/screens/edit_deck/Dektit1.pic.png art/screens/edit_deck/Dekbtn1.pic.png art/screens/edit_deck/Dekbtn2.pic.png art/screens/edit_deck/Dekbtn3.pic.png
-//go:embed art/ui/MapBttns.png art/ui/MapBttns_map.json art/ui/Tradbut1.pic.png art/ui/MenuSquare.png
+//go:embed art/ui/MapBttns.png art/ui/MapBttns_map.json art/ui/Tradbut1.pic.png art/ui/MenuSquare.png art/ui/Dun_Bar.pic.png
 //go:embed art/screens/start/Title.pic.png art/screens/start/Menu2.pic.png art/screens/start/Menu2-Norm.pic.png art/screens/start/Menu2-Hi.pic.png
 //go:embed art/screens/start/Menu3.pic.png art/screens/start/Menu3-But1.pic.png art/screens/start/Menu3but.pic.png
 //go:embed art/screens/rand_encounter/*.png

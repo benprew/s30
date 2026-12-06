@@ -2714,7 +2714,17 @@ func (s *DuelScreen) handleWin() (screenui.ScreenName, screenui.Screen, error) {
 
 	s.lvl.RemoveEnemyAt(s.idx)
 
-	return screenui.DuelWinScr, NewWinDuelScreen(s.player, reward, nil), nil
+	winScreen := NewWinDuelScreen(s.player, reward, nil)
+	if s.lvl != nil && len(s.lvl.Dungeons) > 0 {
+		playerTile := image.Point{}
+		if s.lvl.TileWidth > 0 && s.lvl.TileHeight > 0 {
+			playerTile = s.lvl.CharacterTile()
+		}
+		if clueDungeon := domain.PickClueDungeon(s.lvl.Dungeons, playerTile, nil); clueDungeon != nil {
+			winScreen.SetClueOffer(clueDungeon, s.lvl)
+		}
+	}
+	return screenui.DuelWinScr, winScreen, nil
 }
 
 func (s *DuelScreen) completeCastleVictory() []*domain.Card {

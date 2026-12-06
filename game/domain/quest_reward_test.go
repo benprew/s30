@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"image"
+	"testing"
+)
 
 func TestGenerateQuestRewardTiers(t *testing.T) {
 	standard := &Quest{ID: "s", Type: QuestTypeActionTracker, Metric: MetricPlayLands, Target: 10, DeadlineDays: 20, RewardTier: TierStandard}
@@ -158,6 +161,9 @@ func TestRandomSingleRewardIsSingleKind(t *testing.T) {
 		if r.ManaLinks > 0 {
 			kinds++
 		}
+		if r.DungeonClues > 0 {
+			kinds++
+		}
 		if kinds != 1 {
 			t.Fatalf("RandomSingleReward granted %d kinds, want exactly 1: %+v", kinds, r)
 		}
@@ -216,10 +222,52 @@ func TestQuestRewardDescription(t *testing.T) {
 		{QuestReward{Amulets: 1, AmuletColor: ColorWhite}, "a White amulet"},
 		{QuestReward{Gold: 120, Cards: 1}, "120 gold and a card"},
 		{QuestReward{Gold: 150, Cards: 2}, "150 gold and 2 cards"},
+		{QuestReward{DungeonClues: 1}, "a dungeon clue"},
+		{QuestReward{DungeonClues: 2}, "2 dungeon clues"},
 	}
 	for _, tt := range tests {
 		if got := tt.r.Description(); got != tt.want {
 			t.Errorf("Description(%+v) = %q, want %q", tt.r, got, tt.want)
 		}
+	}
+}
+
+func TestRedeemFulfilledQuestsRevealsDungeonClue(t *testing.T) {
+	d := &Dungeon{Name: "Whispering Crypt", Difficulty: DungeonDifficultyEasy, Color: ColorBlack, MapTile: image.Pt(3, 4)}
+	PopulateDungeonClues(d, "Azar Haven", "North")
+
+	p := &Player{
+		Character: Character{CardCollection: NewCardCollection()},
+		ActiveQuests: []*Quest{{
+			Type:        QuestTypeDefeatEnemy,
+			IsCompleted: true,
+			Reward:      QuestReward{DungeonClues: 1},
+		}},
+	}
+
+	rewards := p.RedeemFulfilledQuestsWithDungeons(nil, []*Dungeon{d}, image.Pt(2, 2))
+	if len(rewards) != 1 || len(rewards[0].Clues) != 1 {
+		t.Fatalf("expected 1 redeemed dungeon clue, got %+v", rewards)
+	}
+	if rewards[0].Clues[0].Dungeon != d || !d.HasAnyClue() {
+		t.Errorf("expected clue revealed on dungeon %q", d.Name)
+	}
+
+	// Once every clue is revealed, a dungeon-clue quest falls back to gold.
+	d.RevealClue(ClueLocation)
+	d.RevealClue(CluePopulation)
+	d.RevealClue(ClueEffect)
+	p.ActiveQuests = []*Quest{{
+		Type:        QuestTypeDefeatEnemy,
+		IsCompleted: true,
+		Reward:      QuestReward{DungeonClues: 1},
+	}}
+	goldBefore := p.Gold
+	rewards = p.RedeemFulfilledQuestsWithDungeons(nil, []*Dungeon{d}, image.Pt(2, 2))
+	if len(rewards) != 1 || len(rewards[0].Clues) != 0 {
+		t.Fatalf("expected 0 revealed clues when none remain, got %+v", rewards)
+	}
+	if p.Gold <= goldBefore {
+		t.Errorf("expected fallback gold when all dungeon clues are revealed: before=%d after=%d", goldBefore, p.Gold)
 	}
 }

@@ -32,8 +32,12 @@ const (
 	PathQuestScroll      = "art/screens/world/Questnew.spr.png"
 	PathRoads            = "art/screens/world/land/Roads.spr.png"
 
-	// Dungeon interiors
+	// Dungeon interiors and clue screens
 	PathDungeonBackground = "art/screens/dungeons/Cavebkgd.pic.png"
+	PathDungeonBoard      = "art/screens/dungeons/Dung_Bd.pic.png"
+	PathDungeonBar        = "art/ui/Dun_Bar.pic.png"
+	PathDungeonClueBg     = "art/screens/dungeons/Clueback.pic.png"
+	PathDungeonClueBtns   = "art/screens/dungeons/Cluebutn.pic.png"
 	PathDungeon1          = "art/screens/dungeons/Dungeon1.spr.png"
 	PathDungeon2          = "art/screens/dungeons/Dungeon2.spr.png"
 	PathDungeon3          = "art/screens/dungeons/Dungeon3.spr.png"

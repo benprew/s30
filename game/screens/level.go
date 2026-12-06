@@ -66,7 +66,7 @@ func (s *LevelScreen) Update(W, H int, scale float64) (screenui.ScreenName, scre
 				if am := gameaudio.Get(); am != nil {
 					am.PlayBGM(gameaudio.CastleBGMForColor(domain.ColorMaskToString(tile.City.AmuletColor)))
 				}
-				if rewards := s.Level.Player.RedeemFulfilledQuests(tile.City); len(rewards) > 0 {
+				if rewards := s.Level.Player.RedeemFulfilledQuestsWithDungeons(tile.City, s.Level.Dungeons, currentTile); len(rewards) > 0 {
 					if am := gameaudio.Get(); am != nil {
 						am.PlaySFX(questRewardSound(rewards))
 					}
@@ -74,7 +74,7 @@ func (s *LevelScreen) Update(W, H int, scale float64) (screenui.ScreenName, scre
 				}
 				return screenui.CityScr, NewCityScreen(tile.City, s.Level.Player, s.Level), nil
 			}
-			if tile.IsDungeon && tile.Dungeon != nil && prevTile != currentTile {
+			if tile.IsDungeon && tile.Dungeon != nil && tile.Dungeon.IsVisibleOnOverworld() && prevTile != currentTile {
 				return screenui.DungeonEntryScr, NewDungeonEntryScreen(tile.Dungeon, s.Level.Player, s.Level), nil
 			}
 			if tile.IsCastle && tile.Castle != nil && !tile.Castle.Defeated && prevTile != currentTile {

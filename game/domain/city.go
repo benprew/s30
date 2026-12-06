@@ -16,6 +16,7 @@ const (
 	BoonEnemyDeckInfo
 	BoonWorldMagicLocation
 	BoonBonusCard
+	BoonDungeonClue
 )
 
 func (b BoonType) IsQuest() bool {

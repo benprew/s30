@@ -73,11 +73,23 @@ func pickBoon(city *domain.City, level *world.Level) domain.BoonType {
 			options = append(options, domain.BoonBonusCard)
 		}
 	}
+	if hasUnrevealedDungeonClues(level) {
+		for range 2 {
+			options = append(options, domain.BoonDungeonClue)
+		}
+	}
 
 	if len(options) == 0 {
 		return domain.BoonBonusLife
 	}
 	return options[rand.Intn(len(options))]
+}
+
+func hasUnrevealedDungeonClues(level *world.Level) bool {
+	if level == nil {
+		return false
+	}
+	return domain.PickClueDungeon(level.Dungeons, image.Point{}, nil) != nil
 }
 
 func hasWorldMagicCities(city *domain.City, level *world.Level) bool {

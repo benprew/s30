@@ -18,17 +18,18 @@ const (
 // shape; legacy delivery/defeat quests simply grant one of a single kind
 // (e.g. one mana link), while deck-changing quests may grant a bundle.
 type QuestReward struct {
-	Gold        int
-	Cards       int       // number of cards granted (drawn from CardColor's pool)
-	CardColor   ColorMask // color bundle for Cards (ColorColorless => any)
-	Amulets     int
-	AmuletColor ColorMask
-	ManaLinks   int // each grants a permanent +1 life
+	Gold         int
+	Cards        int       // number of cards granted (drawn from CardColor's pool)
+	CardColor    ColorMask // color bundle for Cards (ColorColorless => any)
+	Amulets      int
+	AmuletColor  ColorMask
+	ManaLinks    int // each grants a permanent +1 life
+	DungeonClues int // number of dungeon clues revealed
 }
 
 // IsEmpty reports whether the reward grants nothing.
 func (r QuestReward) IsEmpty() bool {
-	return r.Gold == 0 && r.Cards == 0 && r.Amulets == 0 && r.ManaLinks == 0
+	return r.Gold == 0 && r.Cards == 0 && r.Amulets == 0 && r.ManaLinks == 0 && r.DungeonClues == 0
 }
 
 // QuestMetric identifies which in-duel action an action-tracker quest counts.

@@ -112,7 +112,7 @@ func rebuildTileSprites(tile *Tile, position image.Point, seed int64, sa *sprite
 	}
 
 	if tile.IsDungeon && tile.Dungeon != nil {
-		addDungeonSprites(tile, sa.dungeons, deterministicIndex(seed, position.X, position.Y, 6))
+		addDungeonSprites(tile, sa.dungeons, deterministicIndex(seed, position.X, position.Y, len(dungeonSpriteCoords)))
 	}
 }
 
@@ -200,6 +200,8 @@ func (l *Level) RebuildSprites() error {
 			tile.Castle = c
 		}
 	}
+	l.relinkDungeons()
+	l.ensureDungeonClues()
 
 	for y := 0; y < l.H; y++ {
 		for x := 0; x < l.W; x++ {
@@ -240,6 +242,45 @@ func (l *Level) RebuildSprites() error {
 	}
 
 	return nil
+}
+
+// relinkDungeons restores shared pointers between l.Dungeons, world tiles, and active dungeon state after JSON load.
+func (l *Level) relinkDungeons() {
+	for _, d := range l.Dungeons {
+		if d == nil {
+			continue
+		}
+		if tile := l.Tile(d.MapTile); tile != nil && tile.IsDungeon {
+			tile.Dungeon = d
+		}
+		if l.Player != nil && l.Player.DungeonState != nil && l.Player.DungeonState.CurrentDungeon != nil {
+			cur := l.Player.DungeonState.CurrentDungeon
+			if !cur.IsCastle() && cur.MapTile == d.MapTile && cur.Name == d.Name {
+				l.Player.DungeonState.CurrentDungeon = d
+			}
+		}
+	}
+}
+
+// ensureDungeonClues backfills missing clue text for dungeons loaded from legacy saves.
+func (l *Level) ensureDungeonClues() {
+	for _, d := range l.Dungeons {
+		if d == nil || d.IsCastle() {
+			continue
+		}
+		needsClues := false
+		for _, c := range d.Clues {
+			if c.Text == "" {
+				needsClues = true
+				break
+			}
+		}
+		if !needsClues {
+			continue
+		}
+		cityName, dir := l.nearestCityAndDirection(d.MapTile)
+		domain.PopulateDungeonClues(d, cityName, dir)
+	}
 }
 
 // rebuildDungeonEnemies restores shared enemies in all saved dungeon copies.

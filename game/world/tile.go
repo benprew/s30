@@ -248,7 +248,9 @@ func (t *Tile) drawRoads(screen *ebiten.Image, options *ebiten.DrawImageOptions)
 
 func (t *Tile) drawObjects(screen *ebiten.Image, options *ebiten.DrawImageOptions) {
 	drawPositionedSprites(screen, options, t.terrainSprites)
-	drawPositionedSprites(screen, options, t.positionedSprites)
+	if !t.IsDungeon || t.Dungeon == nil || t.Dungeon.IsVisibleOnOverworld() {
+		drawPositionedSprites(screen, options, t.positionedSprites)
+	}
 	drawPositionedSprites(screen, options, t.encounterSprites)
 }
 
