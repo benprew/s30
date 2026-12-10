@@ -145,8 +145,9 @@ type DuelScreen struct {
 	messageBg       *ebiten.Image
 	manaPoolBg      *ebiten.Image
 
-	doneBtn      [3]*ebiten.Image
-	abilityIcons []*ebiten.Image
+	doneBtn        [3]*ebiten.Image
+	abilityIcons   []*ebiten.Image
+	summonSickIcon *ebiten.Image
 
 	selectedCardIdx int
 	preview         *cardPreview
@@ -1108,6 +1109,12 @@ func (s *DuelScreen) loadImages() {
 		for i := range 18 {
 			s.abilityIcons[i] = sprites[i][0]
 		}
+	}
+
+	if img, err := imageutil.LoadAssetMaskedImage(assets.DirDuel + "/Summon.pic.png"); err == nil {
+		s.summonSickIcon = img
+	} else {
+		fmt.Printf("Error loading duel image Summon.pic.png: %v\n", err)
 	}
 }
 
@@ -3154,6 +3161,8 @@ func (s *DuelScreen) drawBattlefield(screen *ebiten.Image, dp *duelPlayer, ps *i
 
 			s.drawBattlefieldCard(screen, perm, frame)
 
+			s.drawSummoningSickness(screen, perm, pos)
+
 			if perm.IsCreature {
 				s.drawCreatureStats(screen, perm, pos)
 			}
@@ -3215,6 +3224,36 @@ func (s *DuelScreen) drawAbilityIcons(screen *ebiten.Image, perm interactive.Per
 		iconOpts.GeoM.Translate(float64(placement.pos.X), float64(placement.pos.Y))
 		screen.DrawImage(placement.icon, iconOpts)
 	}
+}
+
+// shouldShowSummoningSickness reports whether perm should display the summoning
+// sickness spiral. mage-go sets AttrSummonSick on all permanents on ETB and
+// leaves it set on creatures with Haste (bypassing it at attack/ability checks).
+func shouldShowSummoningSickness(perm interactive.PermanentState) bool {
+	return perm.IsCreature && perm.SummonSick && !hasKeyword(perm.Keywords, "Haste")
+}
+
+func (s *DuelScreen) summoningSicknessPlacement(perm interactive.PermanentState, pos image.Point) (*ebiten.Image, image.Point, bool) {
+	if s.summonSickIcon == nil || !shouldShowSummoningSickness(perm) {
+		return nil, image.Point{}, false
+	}
+	cardW, cardH := fieldCardSize(perm.Tapped)
+	iconBounds := s.summonSickIcon.Bounds()
+	overlayPos := image.Pt(
+		pos.X+(cardW-iconBounds.Dx())/2,
+		pos.Y+(cardH-iconBounds.Dy())/2,
+	)
+	return s.summonSickIcon, overlayPos, true
+}
+
+func (s *DuelScreen) drawSummoningSickness(screen *ebiten.Image, perm interactive.PermanentState, pos image.Point) {
+	icon, overlayPos, ok := s.summoningSicknessPlacement(perm, pos)
+	if !ok {
+		return
+	}
+	opts := &ebiten.DrawImageOptions{}
+	opts.GeoM.Translate(float64(overlayPos.X), float64(overlayPos.Y))
+	screen.DrawImage(icon, opts)
 }
 
 type abilityIconPlacement struct {

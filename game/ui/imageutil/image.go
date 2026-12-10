@@ -2,7 +2,9 @@ package imageutil
 
 import (
 	"bytes"
+	"fmt"
 	"image"
+	"image/color"
 
 	"github.com/hajimehoshi/ebiten/v2"
 )
@@ -47,6 +49,50 @@ func LoadImage(asset []byte) (*ebiten.Image, error) {
 	result := ebiten.NewImageFromImage(img)
 	registrySet(key, result)
 	return result, nil
+}
+
+// LoadMaskedImage decodes a side-by-side [color | mask] sprite asset into a
+// cached image whose alpha channel comes from the right-half mask luminance.
+func LoadMaskedImage(asset []byte) (*ebiten.Image, error) {
+	key := cacheKey(asset, "masked_image")
+	if cached, ok := registryGet(key); ok {
+		return cached.(*ebiten.Image), nil
+	}
+
+	masked, err := decodeMaskedImage(asset)
+	if err != nil {
+		return nil, err
+	}
+
+	result := ebiten.NewImageFromImage(masked)
+	registrySet(key, result)
+	return result, nil
+}
+
+func decodeMaskedImage(asset []byte) (*image.NRGBA, error) {
+	src, _, err := image.Decode(bytes.NewReader(asset))
+	if err != nil {
+		return nil, err
+	}
+
+	bounds := src.Bounds()
+	totalW := bounds.Dx()
+	height := bounds.Dy()
+	if totalW < 2 || totalW%2 != 0 || height == 0 {
+		return nil, fmt.Errorf("masked image dimensions %dx%d must have even width >= 2", totalW, height)
+	}
+
+	w := totalW / 2
+	out := image.NewNRGBA(image.Rect(0, 0, w, height))
+	for y := range height {
+		for x := range w {
+			c := color.NRGBAModel.Convert(src.At(bounds.Min.X+x, bounds.Min.Y+y)).(color.NRGBA)
+			mr, _, _, _ := src.At(bounds.Min.X+w+x, bounds.Min.Y+y).RGBA()
+			c.A = uint8(mr >> 8)
+			out.SetNRGBA(x, y, c)
+		}
+	}
+	return out, nil
 }
 
 // TileImage creates a new image of size (width, height) by tiling the src image.
