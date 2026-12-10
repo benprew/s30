@@ -16,6 +16,16 @@ func LoadAssetImage(assetPath string) (*ebiten.Image, error) {
 	return LoadImage(data)
 }
 
+// LoadAssetMaskedImage reads a side-by-side [color | mask] sprite asset from the
+// active filesystem and decodes it with transparency from the right-half mask.
+func LoadAssetMaskedImage(assetPath string) (*ebiten.Image, error) {
+	data, err := assets.ReadFile(assetPath)
+	if err != nil {
+		return nil, fmt.Errorf("read masked image %q: %w", assetPath, err)
+	}
+	return LoadMaskedImage(data)
+}
+
 // LoadAssetSpriteSheet reads a grid sprite sheet from the active filesystem and
 // slices it into sprWidth by sprHeight cells.
 func LoadAssetSpriteSheet(sprWidth, sprHeight int, assetPath string) ([][]*ebiten.Image, error) {
