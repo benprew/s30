@@ -23,72 +23,49 @@ func ClearImageCaches() {
 	loadedVillageImage = nil
 }
 
-func formatCityName(prefix, postfix string) string {
-	if !strings.HasSuffix(prefix, "s") {
-		prefix += "'s"
-	}
-	return prefix + " " + postfix
-}
-
-func genCityNameWithRNG(rng *rand.Rand) string {
-	prefixes := domain.WorldCfg.Cities.Prefixes
-	postfixes := domain.WorldCfg.Cities.Postfixes
-	prefix := prefixes[rng.Intn(len(prefixes))]
-	postfix := postfixes[rng.Intn(len(postfixes))]
-	return formatCityName(prefix, postfix)
-}
-
 func genUniqueCityNames(count int, rng *rand.Rand) []string {
-	prefixes := domain.WorldCfg.Cities.Prefixes
-	postfixes := domain.WorldCfg.Cities.Postfixes
-	if count <= 0 || len(prefixes) == 0 || len(postfixes) == 0 {
+	cfg := domain.WorldCfg.Cities
+	if count <= 0 || len(cfg.Prefixes) == 0 || len(cfg.Postfixes) == 0 {
 		return nil
 	}
 
-	pool := make([]string, 0, len(prefixes)*len(postfixes))
-	poolSeen := make(map[string]bool, len(prefixes)*len(postfixes))
-	for _, prefix := range prefixes {
-		for _, postfix := range postfixes {
-			name := formatCityName(prefix, postfix)
-			if !poolSeen[name] {
-				poolSeen[name] = true
-				pool = append(pool, name)
-			}
+	capacity := max(count, len(cfg.Prefixes)*len(cfg.Postfixes))
+	pool := make([]string, 0, capacity)
+	seen := make(map[string]bool, capacity)
+	for _, prefix := range cfg.Prefixes {
+		if !strings.HasSuffix(prefix, "s") {
+			prefix += "'s"
 		}
-	}
-	if len(pool) == 0 {
-		return nil
+		for _, postfix := range cfg.Postfixes {
+			name := prefix + " " + postfix
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			pool = append(pool, name)
+		}
 	}
 
 	rng.Shuffle(len(pool), func(i, j int) {
 		pool[i], pool[j] = pool[j], pool[i]
 	})
 
-	names := make([]string, 0, count)
-	seen := make(map[string]bool, count)
-	for _, name := range pool {
-		if len(names) >= count {
-			break
-		}
-		seen[name] = true
-		names = append(names, name)
-	}
-
-	for suffix := 2; len(names) < count; suffix++ {
-		for _, base := range pool {
-			if len(names) >= count {
-				break
-			}
-			candidate := fmt.Sprintf("%s %d", base, suffix)
-			if seen[candidate] {
+	baseNames := pool
+	for suffix := 2; len(pool) < count; suffix++ {
+		for _, base := range baseNames {
+			name := fmt.Sprintf("%s %d", base, suffix)
+			if seen[name] {
 				continue
 			}
-			seen[candidate] = true
-			names = append(names, candidate)
+			seen[name] = true
+			pool = append(pool, name)
+			if len(pool) == count {
+				break
+			}
 		}
 	}
 
-	return names
+	return pool[:count]
 }
 
 func cityBgImage(tier int) *ebiten.Image {
