@@ -270,10 +270,13 @@ func (card *Card) fullCardImage() *ebiten.Image {
 }
 
 func (art Artwork) fullCardImage() *ebiten.Image {
-	if cached, ok := defaultCardImageCache.Get(art.ID); ok {
-		return cached
+	img, resolved := defaultCardImageCache.lookup(art.ID)
+	if img != nil {
+		return img
 	}
-	defaultCardImageCache.EnqueuePriority(art)
+	if !resolved {
+		defaultCardImageCache.EnqueuePriority(art)
+	}
 	return defaultCardImageCache.labeledBlank(art.CardName)
 }
 

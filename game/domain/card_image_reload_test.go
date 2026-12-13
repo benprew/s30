@@ -163,12 +163,18 @@ func TestReloadCardImagesModZipPrecedenceAndRemoval(t *testing.T) {
 		t.Fatalf("ReloadCardImages() with removed zip: %v", err)
 	}
 	fetchAndCacheArtwork(art)
-	cached, ok := defaultCardImageCache.Get(art.ID)
-	if !ok {
-		t.Fatal("expected labeled blank fallback when embedded zip is hidden and URL is empty")
-	}
-	if cached != labeledBlankCard(art.CardName) {
+	if _, ok := defaultCardImageCache.Get(art.ID); ok {
 		t.Fatal("embedded card image archive leaked through RemoveFiles")
+	}
+	if !art.ImageLoaded() {
+		t.Fatal("expected unavailable fallback when embedded zip is hidden and URL is empty")
+	}
+	img, err := art.CardImage(CardViewFull)
+	if err != nil {
+		t.Fatalf("CardImage() error = %v", err)
+	}
+	if img != labeledBlankCard(art.CardName) {
+		t.Fatal("expected labeled blank fallback when embedded zip is hidden and URL is empty")
 	}
 }
 

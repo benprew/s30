@@ -11,12 +11,18 @@ func TestFetchAndCacheCardImageWithoutURLKeepsTheName(t *testing.T) {
 	card := &Card{CardName: "Tetravite"}
 	fetchAndCacheArtwork(card.DefaultArtwork())
 
-	cached, ok := defaultCardImageCache.Get(card.DefaultArtwork().ID)
-	if !ok {
-		t.Fatal("card without a URL was not cached")
+	if !card.ImageLoaded() {
+		t.Fatal("card without a URL was not marked unavailable")
 	}
-	if cached != labeledBlankCard(card.CardName) {
-		t.Error("card without a URL cached an unlabeled blank instead of a labeled one")
+	if _, blanks := CardImageCacheStats(); blanks != 0 {
+		t.Fatalf("worker generated %d labeled placeholders, want 0", blanks)
+	}
+	img, err := card.CardImage(CardViewFull)
+	if err != nil {
+		t.Fatalf("CardImage() error = %v", err)
+	}
+	if img != labeledBlankCard(card.CardName) {
+		t.Error("card without a URL returned an unlabeled blank instead of a labeled one")
 	}
 }
 

@@ -66,6 +66,14 @@ func TestGameMenuReportBugChoice(t *testing.T) {
 	}
 }
 
+func TestGameMenuOmitsDungeonClues(t *testing.T) {
+	for _, row := range gameMenuRows {
+		if row.target == screenui.DungeonCluesScr || row.label == "See Dungeon Clues" {
+			t.Fatalf("game menu must not include dungeon clues row: %+v", row)
+		}
+	}
+}
+
 // Every row of the list has to lead somewhere: Quit exits the game (QuitScr),
 // See Map opens the minimap, Load opens the load overlay, and Save saves and continues (PopScr).
 func TestGameMenuRowsLeadToOtherScreens(t *testing.T) {

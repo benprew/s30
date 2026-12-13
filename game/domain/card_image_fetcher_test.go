@@ -17,6 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/benprew/s30/game/ui/fonts"
 	"github.com/hajimehoshi/ebiten/v2"
 	"golang.org/x/image/draw"
 )
@@ -618,7 +619,7 @@ func TestCacheRemovesQueuedArtworkFromQueue(t *testing.T) {
 	})
 }
 
-func TestPermanentHTTP404CachesLabeledBlank(t *testing.T) {
+func TestPermanentHTTP404MarksUnavailableWithoutWorkerPlaceholder(t *testing.T) {
 	ClearCardImageCache()
 	t.Cleanup(ClearCardImageCache)
 
@@ -639,16 +640,98 @@ func TestPermanentHTTP404CachesLabeledBlank(t *testing.T) {
 
 	fetchAndCacheArtwork(art)
 
-	cached, ok := defaultCardImageCache.Get(art.ID)
-	if !ok {
-		t.Fatal("expected HTTP 404 to cache a labeled placeholder")
+	if _, ok := defaultCardImageCache.Get(art.ID); ok {
+		t.Fatal("expected HTTP 404 not to store a placeholder in the decoded image cache")
 	}
-	if cached != labeledBlankCard(art.CardName) {
-		t.Fatal("expected HTTP 404 to cache labeledBlankCard rather than unlabeled blankCard")
+	if !art.ImageLoaded() {
+		t.Fatal("expected HTTP 404 to resolve the artwork as permanently unavailable")
+	}
+	if _, blanks := CardImageCacheStats(); blanks != 0 {
+		t.Fatalf("worker generated %d labeled placeholders, want 0", blanks)
+	}
+
+	got, err := art.CardImage(CardViewFull)
+	if err != nil {
+		t.Fatalf("CardImage() error = %v", err)
+	}
+	if got != labeledBlankCard(art.CardName) {
+		t.Fatal("expected UI CardImage() to return labeledBlankCard for unavailable artwork")
 	}
 	if attempts.Load() != 1 {
 		t.Fatalf("attempts = %d, want 1", attempts.Load())
 	}
+}
+
+func TestStale404AfterClearDoesNotPopulatePlaceholdersOrUnavailable(t *testing.T) {
+	t.Cleanup(ClearCardImageCache)
+
+	synctest.Test(t, func(t *testing.T) {
+		ClearCardImageCache()
+		t.Cleanup(ClearCardImageCache)
+
+		release := make(chan struct{})
+		withCardImageTransport(t, func(_ *http.Request) (*http.Response, error) {
+			<-release
+			return &http.Response{
+				StatusCode: http.StatusNotFound,
+				Body:       io.NopCloser(bytes.NewReader(nil)),
+			}, nil
+		})
+
+		art := Artwork{
+			ID:            "stale-404-card",
+			CardName:      "Stale 404 Card",
+			BorderCropURL: "https://example.test/stale-404-card",
+		}
+		EnqueueCardImages([]Artwork{art})
+		synctest.Wait()
+
+		ClearCardImageCache()
+		close(release)
+		synctest.Wait()
+
+		cards, blanks := CardImageCacheStats()
+		if cards != 0 || blanks != 0 {
+			t.Fatalf("after stale 404: cards=%d blanks=%d, want 0, 0", cards, blanks)
+		}
+		if art.ImageLoaded() {
+			t.Fatal("stale 404 must not mark artwork unavailable in the new session")
+		}
+	})
+}
+
+func TestWorker404DoesNotRaceWithFontReload(t *testing.T) {
+	ClearCardImageCache()
+	t.Cleanup(ClearCardImageCache)
+
+	withCardImageTransport(t, func(_ *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusNotFound,
+			Body:       io.NopCloser(bytes.NewReader(nil)),
+		}, nil
+	})
+
+	arts := make([]Artwork, 16)
+	for i := range arts {
+		id := "font-race-" + string(rune('a'+i))
+		arts[i] = Artwork{ID: id, CardName: id, BorderCropURL: "https://example.test/" + id}
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for range 5 {
+			if err := fonts.Reload(); err != nil {
+				t.Errorf("fonts.Reload() error = %v", err)
+				return
+			}
+		}
+	}()
+
+	EnqueueCardImages(arts)
+	wg.Wait()
+	ClearCardImageCache()
 }
 
 func TestCardImageCacheBoundsWorkersAcrossMixedFetches(t *testing.T) {

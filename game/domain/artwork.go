@@ -33,10 +33,10 @@ func (c *Card) DefaultArtwork() Artwork {
 	return Artwork{ID: "unprinted:" + c.Name(), CardName: c.Name()}
 }
 
-// ImageLoaded reports whether the printing's image is cached.
+// ImageLoaded reports whether the printing's artwork fetch is resolved.
 func (a Artwork) ImageLoaded() bool {
-	_, ok := defaultCardImageCache.Get(a.ID)
-	return ok
+	_, resolved := defaultCardImageCache.lookup(a.ID)
+	return resolved
 }
 
 // CardImage returns the shared image for this printing and view.

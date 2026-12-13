@@ -60,23 +60,28 @@ func (g *Game) CurrentScreen() screenui.Screen {
 	return g.screenMap[g.currentScreen]
 }
 
-// navigate switches the active screen. PopScr returns to the previous screen;
-// NoScr and the current name are no-ops. Any other name is remembered as the
-// screen to pop back to.
+// navigate switches the active screen. PopScr returns to the previous base
+// screen; NoScr and the current name are no-ops. Overlays keep the underlying
+// base screen alive until a different non-overlay screen replaces it.
 func (g *Game) navigate(name screenui.ScreenName) {
 	previous := g.CurrentScreen()
+	var suspended screenui.Screen
+	if previous != nil && previous.IsOverlay() {
+		suspended = g.screenMap[g.prevScreen]
+	}
+
 	switch name {
 	case screenui.NoScr, g.currentScreen:
-		// no-op
+		return
 	case screenui.PopScr:
 		g.currentScreen = g.popTarget()
 	default:
-		// A screen nobody registered would hand the draw a nil. Staying put is
-		// what a dead entry deserves.
 		if g.screenMap[name] == nil {
 			return
 		}
-		g.prevScreen = g.currentScreen
+		if previous == nil || !previous.IsOverlay() {
+			g.prevScreen = g.currentScreen
+		}
 		g.currentScreen = name
 		if m, ok := g.screenMap[screenui.MiniMapScr].(*minimap.MiniMap); ok {
 			switch name {
@@ -87,8 +92,16 @@ func (g *Game) navigate(name screenui.ScreenName) {
 			}
 		}
 	}
-	if g.CurrentScreen() != previous {
+
+	next := g.CurrentScreen()
+	if next == previous {
+		return
+	}
+	if previous != nil && (previous.IsOverlay() || next == nil || !next.IsOverlay()) {
 		closeLifecycleScreen(previous)
+	}
+	if suspended != nil && suspended != next && (next == nil || !next.IsOverlay()) {
+		closeLifecycleScreen(suspended)
 	}
 }
 
@@ -375,7 +388,7 @@ func (g *Game) Update() error {
 		if menuScr != nil && menuName != screenui.PopScr && menuName != screenui.NoScr {
 			g.screenMap[menuName] = menuScr
 		}
-		if menuName == screenui.LoadGameScr || menuName == screenui.MiniMapScr || menuName == screenui.DungeonCluesScr {
+		if menuName == screenui.LoadGameScr || menuName == screenui.MiniMapScr {
 			g.navigate(menuName)
 		}
 		if menuName == screenui.BugReportScr {

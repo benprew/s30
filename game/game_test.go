@@ -221,11 +221,94 @@ func TestNavigateClosesPreviousLifecycleScreen(t *testing.T) {
 	previous := &closableStubScreen{}
 	g := newTestGame()
 	g.screenMap[screenui.WorldScr] = previous
+	g.screenMap[screenui.CityScr] = &stubScreen{}
 
-	g.navigate(screenui.MiniMapScr)
+	g.navigate(screenui.CityScr)
 
 	if !previous.closed {
 		t.Fatal("navigate did not close the previous lifecycle screen")
+	}
+}
+
+func TestNavigateToOverlayDoesNotCloseUnderlyingLifecycleScreen(t *testing.T) {
+	duel := &closableStubScreen{}
+	g := newTestGame()
+	g.screenMap[screenui.DuelScr] = duel
+	g.currentScreen = screenui.DuelScr
+
+	g.navigate(screenui.MiniMapScr)
+	if duel.closed {
+		t.Fatal("opening an overlay must not close the underlying duel screen")
+	}
+
+	g.navigate(screenui.PopScr)
+	if duel.closed {
+		t.Fatal("popping an overlay must not close the underlying duel screen")
+	}
+	if g.currentScreen != screenui.DuelScr {
+		t.Fatalf("currentScreen = %v, want DuelScr", g.currentScreen)
+	}
+}
+
+func TestNavigateChainedOverlaysReturnToDuelWithoutClosing(t *testing.T) {
+	duel := &closableStubScreen{}
+	g := newTestGame()
+	g.screenMap[screenui.DuelScr] = duel
+	g.screenMap[screenui.DungeonCluesScr] = &stubScreen{overlay: true}
+	g.screenMap[screenui.DungeonClueScr] = &stubScreen{overlay: true}
+	g.currentScreen = screenui.DuelScr
+
+	g.navigate(screenui.MiniMapScr)
+	g.navigate(screenui.DungeonClueScr)
+	g.navigate(screenui.DungeonCluesScr)
+	g.navigate(screenui.PopScr)
+
+	if duel.closed {
+		t.Fatal("chaining overlays must not close the underlying duel screen")
+	}
+	if g.currentScreen != screenui.DuelScr {
+		t.Fatalf("currentScreen = %v, want DuelScr", g.currentScreen)
+	}
+}
+
+func TestNavigateFromOverlayToNewBaseScreenClosesSuspendedLifecycleScreen(t *testing.T) {
+	duel := &closableStubScreen{}
+	g := newTestGame()
+	g.screenMap[screenui.DuelScr] = duel
+	g.screenMap[screenui.LoadGameScr] = &stubScreen{overlay: true}
+	g.currentScreen = screenui.DuelScr
+
+	g.navigate(screenui.LoadGameScr)
+	if duel.closed {
+		t.Fatal("opening LoadGameScr must not close the underlying duel screen")
+	}
+
+	g.navigate(screenui.WorldScr)
+	if !duel.closed {
+		t.Fatal("replacing the suspended duel screen with WorldScr must close the duel screen")
+	}
+	if g.currentScreen != screenui.WorldScr {
+		t.Fatalf("currentScreen = %v, want WorldScr", g.currentScreen)
+	}
+}
+
+func TestOpenBugReportDuringDuelPreservesDuelLifecycle(t *testing.T) {
+	duel := &closableStubScreen{}
+	g := &Game{
+		currentScreen: screenui.DuelScr,
+		screenMap: map[screenui.ScreenName]screenui.Screen{
+			screenui.DuelScr: duel,
+		},
+		gameMenu: screens.NewGameMenuScreen(),
+	}
+	g.gameMenu.Open()
+	g.openBugReport()
+	if duel.closed {
+		t.Fatal("opening bug report overlay must not close the duel screen")
+	}
+	g.navigate(screenui.PopScr)
+	if duel.closed || g.currentScreen != screenui.DuelScr {
+		t.Fatalf("after pop: closed=%v currentScreen=%v, want false and DuelScr", duel.closed, g.currentScreen)
 	}
 }
 

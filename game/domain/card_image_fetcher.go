@@ -45,6 +45,7 @@ const (
 	artworkQueued artworkState = iota + 1
 	artworkFetching
 	artworkFailed
+	artworkUnavailable
 	artworkReady
 )
 
@@ -101,14 +102,24 @@ var defaultCardImageCache = NewCardImageCache()
 
 // Get returns the cached full-size card image for id if present.
 func (c *CardImageCache) Get(id string) (*ebiten.Image, bool) {
+	img, _ := c.lookup(id)
+	return img, img != nil
+}
+
+func (c *CardImageCache) lookup(id string) (img *ebiten.Image, resolved bool) {
 	c.mu.RLock()
 	entry := c.entries[id]
-	var img *ebiten.Image
-	if entry != nil && entry.state == artworkReady {
-		img = entry.image
+	if entry != nil {
+		switch entry.state {
+		case artworkReady:
+			img = entry.image
+			resolved = img != nil
+		case artworkUnavailable:
+			resolved = true
+		}
 	}
 	c.mu.RUnlock()
-	return img, img != nil
+	return img, resolved
 }
 
 // Stats counts cached artwork images and generated placeholders.
@@ -238,7 +249,7 @@ func (c *CardImageCache) enqueue(priority bool, arts []Artwork) {
 		entry := c.entries[art.ID]
 		if entry != nil {
 			switch entry.state {
-			case artworkReady, artworkFetching:
+			case artworkReady, artworkFetching, artworkUnavailable:
 				continue
 			case artworkQueued:
 				if priority && entry.queueElem != nil {
@@ -354,6 +365,30 @@ func (c *CardImageCache) setReadyLocked(id string, img *ebiten.Image, overwrite 
 	c.entries[id] = &artworkEntry{state: artworkReady, image: img}
 }
 
+func (c *CardImageCache) markUnavailableForSession(session *cardImageFetchSession, id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.session != session {
+		return
+	}
+	entry := c.entries[id]
+	if entry != nil && entry.state == artworkReady {
+		return
+	}
+	if entry == nil {
+		entry = &artworkEntry{}
+		c.entries[id] = entry
+	}
+	if entry.queueElem != nil {
+		session.queue.Remove(entry.queueElem)
+		entry.queueElem = nil
+	}
+	entry.state = artworkUnavailable
+	entry.art = Artwork{}
+	entry.attempts = 0
+	entry.nextRetry = time.Time{}
+}
+
 func (c *CardImageCache) recordTransientFailure(session *cardImageFetchSession, id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -414,14 +449,14 @@ func (c *CardImageCache) fetchAndCache(session *cardImageFetchSession, ctx conte
 	}
 	if url == "" {
 		fmt.Printf("WARN: No image URL for card: %s\n", card.CardName)
-		c.storeForSession(session, id, c.labeledBlank(card.CardName))
+		c.markUnavailableForSession(session, id)
 		return
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		fmt.Printf("WARN: Failed to create card image request for %s: %v\n", card.CardName, err)
-		c.storeForSession(session, id, c.labeledBlank(card.CardName))
+		c.markUnavailableForSession(session, id)
 		return
 	}
 	req.Header.Set("User-Agent", cardImageUserAgent)
@@ -441,7 +476,7 @@ func (c *CardImageCache) fetchAndCache(session *cardImageFetchSession, ctx conte
 	if resp.StatusCode != http.StatusOK {
 		fmt.Printf("WARN: HTTP %d fetching card image for %s\n", resp.StatusCode, card.CardName)
 		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
-			c.storeForSession(session, id, c.labeledBlank(card.CardName))
+			c.markUnavailableForSession(session, id)
 			return
 		}
 		c.recordTransientFailure(session, id)
