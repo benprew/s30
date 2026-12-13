@@ -166,6 +166,9 @@ func newDuelAnteScreen(player *domain.Player, enemy *domain.Enemy, level *world.
 			panic(fmt.Sprintf("No card image for %s\n", s.playerAnteCard.Name()))
 		}
 		s.enemyAnteCard = selectEnemyAnteCard(enemy.Character.CardCollection, 0)
+		if s.enemyAnteCard != nil {
+			domain.EnqueueCardImages([]domain.Artwork{s.enemyAnteCard.Artwork()})
+		}
 	}
 
 	s.visageBorder = loadVisageBorder()

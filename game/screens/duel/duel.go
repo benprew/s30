@@ -273,6 +273,9 @@ func NewDuelScreen(player *domain.Player, enemy *domain.Enemy, lvl *world.Level,
 		cardActions:      make(map[uuid.UUID][]interactive.ActionOption),
 	}
 
+	if enemy != nil {
+		domain.EnqueueCardImages(domain.CollectCharacterArtworks(enemy.Character))
+	}
 	s.initGameState()
 	s.loadImages()
 

@@ -775,13 +775,24 @@ func (s *WisemanScreen) giveDungeonClue() {
 	s.TextLines = []string{d.Name + ":", clue.Text}
 }
 
+func eligibleBonusCards() []*domain.Card {
+	eligible := make([]*domain.Card, 0, len(domain.CARDS))
+	for _, card := range domain.CARDS {
+		if card.CanAppearInRandomReward() {
+			eligible = append(eligible, card)
+		}
+	}
+	return eligible
+}
+
 func (s *WisemanScreen) giveBonusCard() {
-	if len(domain.CARDS) == 0 {
+	eligible := eligibleBonusCards()
+	if len(eligible) == 0 {
 		s.loadStory()
 		return
 	}
 
-	card := domain.CARDS[rand.Intn(len(domain.CARDS))]
+	card := eligible[rand.Intn(len(eligible))]
 	s.Player.BonusDuelCards = append(s.Player.BonusDuelCards, card)
 	s.TextLines = []string{
 		"Take this card, planeswalker.",

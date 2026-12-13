@@ -82,8 +82,8 @@ go work use ../mage-go
 Build and run the game:
 
 ```sh
-make       # downloads card art and builds self-contained dist/s30
-make run   # runs the game with embedded card art
+make       # builds dist/s30
+make run   # runs the game
 ```
 
 Run tests:
@@ -106,8 +106,9 @@ Clean up build artifacts:
 make clean
 ```
 
-Every Make binary target caches its generated card archive under `assets/art/`
-and embeds it in the output. Both the archive and `dist/` are ignored by Git.
+Make builds include the card database. The game preloads the player's artwork
+in the background when a new game starts or a save loads. Other artwork loads
+when a screen requests it.
 
 > **Windows note**: `make` works in **cmd.exe**, **PowerShell**, and **Git Bash /
 > MSYS2** without any extra setup. The Makefile automatically detects the shell

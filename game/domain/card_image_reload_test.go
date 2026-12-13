@@ -80,8 +80,12 @@ func TestReloadCardImagesFromDirAndZip(t *testing.T) {
 	if !bolt.ImageLoaded() {
 		t.Fatal("expected Lightning Bolt image to be loaded via sanitized name alias")
 	}
+	if bear.ImageLoaded() {
+		t.Fatal("expected Grizzly Bears image in mod art/cardimages.zip to decode lazily, not eagerly")
+	}
+	fetchAndCacheArtwork(bear.DefaultArtwork())
 	if !bear.ImageLoaded() {
-		t.Fatal("expected Grizzly Bears image to be loaded from art/cardimages.zip")
+		t.Fatal("expected Grizzly Bears image to decode on demand from mod art/cardimages.zip")
 	}
 
 	// Clearing resets all caches including labeled blanks and blankCardImage.
@@ -93,23 +97,98 @@ func TestReloadCardImagesFromDirAndZip(t *testing.T) {
 	}
 }
 
+func TestReloadCardImagesModZipPrecedenceAndRemoval(t *testing.T) {
+	prevEmbedded := assets.CardImagesZip
+	t.Cleanup(func() {
+		assets.CardImagesZip = prevEmbedded
+		assets.Reset()
+		_, _ = ReloadCardImages()
+		ClearCardImageCache()
+	})
+
+	art := Artwork{ID: "tst-1-shared", CardName: "Shared Card"}
+	embeddedZip := makeCardZip(t, map[string][]byte{
+		art.ID + ".png": makeCardPNG(t, 245, 342, color.RGBA{R: 255, A: 255}),
+	})
+	modZip := makeCardZip(t, map[string][]byte{
+		art.ID + ".png": makeCardPNG(t, 245, 342, color.RGBA{G: 255, A: 255}),
+	})
+	assets.CardImagesZip = embeddedZip
+
+	// Mod with its own art/cardimages.zip overrides embedded art lazily.
+	modFS := fstest.MapFS{
+		assets.PathCardImagesZip: {Data: modZip},
+	}
+	assets.SetActiveFS(assets.NewLayeredFS(assets.Layer{FS: modFS}, assets.Layer{FS: assets.BaseFS()}))
+	if _, err := ReloadCardImages(); err != nil {
+		t.Fatalf("ReloadCardImages() with mod zip: %v", err)
+	}
+	if art.ImageLoaded() {
+		t.Fatal("mod zip image was decoded eagerly during ReloadCardImages")
+	}
+	decoded, ok := defaultCardImageCache.decodeIndexed(art.ID)
+	if !ok {
+		t.Fatal("mod zip image was not indexed")
+	}
+	if r, g, _, _ := decoded.At(0, 0).RGBA(); g == 0 || r != 0 {
+		t.Fatalf("decoded color = (%d, %d), want green from mod zip rather than red from embedded zip", r, g)
+	}
+	fetchAndCacheArtwork(art)
+	if !art.ImageLoaded() {
+		t.Fatal("mod zip image was not decoded on demand")
+	}
+
+	// Switching back to vanilla drops the mod zip index and restores embedded art.
+	assets.Reset()
+	if _, err := ReloadCardImages(); err != nil {
+		t.Fatalf("ReloadCardImages() vanilla: %v", err)
+	}
+	decoded, ok = defaultCardImageCache.decodeIndexed(art.ID)
+	if !ok {
+		t.Fatal("embedded zip image was not restored after switching to vanilla")
+	}
+	if r, g, _, _ := decoded.At(0, 0).RGBA(); r == 0 || g != 0 {
+		t.Fatalf("decoded color = (%d, %d), want red from embedded zip after vanilla reset", r, g)
+	}
+
+	// Switching to a mod that removes art/cardimages.zip hides embedded art.
+	assets.SetActiveFS(assets.NewLayeredFS(
+		assets.Layer{
+			FS:          fstest.MapFS{},
+			RemoveFiles: map[string]bool{assets.PathCardImagesZip: true},
+		},
+		assets.Layer{FS: assets.BaseFS()},
+	))
+	if _, err := ReloadCardImages(); err != nil {
+		t.Fatalf("ReloadCardImages() with removed zip: %v", err)
+	}
+	fetchAndCacheArtwork(art)
+	cached, ok := defaultCardImageCache.Get(art.ID)
+	if !ok {
+		t.Fatal("expected labeled blank fallback when embedded zip is hidden and URL is empty")
+	}
+	if cached != labeledBlankCard(art.CardName) {
+		t.Fatal("embedded card image archive leaked through RemoveFiles")
+	}
+}
+
 func TestCardImageCacheGenerationDropsStaleStore(t *testing.T) {
 	t.Cleanup(ClearCardImageCache)
 	ClearCardImageCache()
 
-	staleGen := cardImageCacheGen.Load()
+	staleGen := defaultCardImageCache.currentGen()
 	ClearCardImageCache()
 
 	img := image.NewRGBA(image.Rect(0, 0, CardFullWidth, CardFullHeight))
-	cacheCardImageForGen(staleGen, "stale-card-id", img)
+	defaultCardImageCache.cacheForGen(staleGen, "stale-card-id", img)
 
-	if _, ok := cardImages.Load("stale-card-id"); ok {
+	if _, ok := defaultCardImageCache.Get("stale-card-id"); ok {
 		t.Fatal("stale generation image must not be stored after cache clear")
 	}
 
-	curGen := cardImageCacheGen.Load()
-	cacheCardImageForGen(curGen, "fresh-card-id", img)
-	if _, ok := cardImages.Load("fresh-card-id"); !ok {
+	curGen := defaultCardImageCache.currentGen()
+	defaultCardImageCache.cacheForGen(curGen, "fresh-card-id", img)
+	if _, ok := defaultCardImageCache.Get("fresh-card-id"); !ok {
 		t.Fatal("current generation image should be stored")
 	}
 }

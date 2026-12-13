@@ -9,8 +9,8 @@ func TestCardImageSharesVariantsAndRefreshesArt(t *testing.T) {
 	ClearCardImageCache()
 	t.Cleanup(ClearCardImageCache)
 	card := &Card{CardName: "Test", Artworks: []Artwork{{ID: "variant-test", CardName: "Test"}}}
-	fetchingSet.Store(card.DefaultArtwork().ID, true)
-	t.Cleanup(func() { fetchingSet.Delete(card.DefaultArtwork().ID) })
+	defaultCardImageCache.setInFlightForTest(card.DefaultArtwork().ID, true)
+	t.Cleanup(func() { defaultCardImageCache.setInFlightForTest(card.DefaultArtwork().ID, false) })
 	placeholder, err := card.CardImage(CardViewArtMini)
 	if err != nil {
 		t.Fatal(err)

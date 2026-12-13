@@ -136,6 +136,19 @@ func (l *LayeredFS) Open(name string) (fs.File, error) {
 	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 }
 
+// HidesLowerLayers reports whether a layer hides lower-priority files at name.
+func (l *LayeredFS) HidesLowerLayers(name string) bool {
+	if !fs.ValidPath(name) {
+		return false
+	}
+	for _, layer := range l.layers {
+		if isCoveredByDir(name, layer.ReplaceDirs) || isCoveredByDir(name, layer.RemoveFiles) {
+			return true
+		}
+	}
+	return false
+}
+
 // Stat returns file information for the named file or directory.
 func (l *LayeredFS) Stat(name string) (fs.FileInfo, error) {
 	if !fs.ValidPath(name) {

@@ -144,6 +144,44 @@ func TestGrantBoonBonusCard(t *testing.T) {
 	}
 }
 
+func TestGrantBoonBonusCardRespectsAvailability(t *testing.T) {
+	origCards := domain.CARDS
+	t.Cleanup(func() { domain.CARDS = origCards })
+
+	disabled := &domain.Card{CardName: "Disabled Card", Availability: domain.AvailabilityDisabled}
+	dungeonOnly := &domain.Card{CardName: "Dungeon Card", Availability: domain.AvailabilityDungeonOnly}
+	enabled := &domain.Card{CardName: "Enabled Card", Availability: domain.AvailabilityEnabled}
+	domain.CARDS = []*domain.Card{disabled, dungeonOnly, enabled}
+
+	for range 20 {
+		city := &domain.City{WisemanBoon: domain.BoonBonusCard}
+		player := &domain.Player{}
+		s := &WisemanScreen{City: city, Player: player}
+		s.grantBoon()
+		if len(player.BonusDuelCards) != 1 {
+			t.Fatalf("got %d bonus cards, want 1", len(player.BonusDuelCards))
+		}
+		if player.BonusDuelCards[0] != enabled {
+			t.Fatalf("got bonus card %q, want %q", player.BonusDuelCards[0].CardName, enabled.CardName)
+		}
+	}
+
+	// When no eligible bonus cards exist, pickBoon omits BoonBonusCard and giveBonusCard grants none.
+	domain.CARDS = []*domain.Card{disabled, dungeonOnly}
+	city := &domain.City{WisemanBoon: domain.BoonBonusCard}
+	for range 20 {
+		if got := pickBoon(city, nil); got == domain.BoonBonusCard {
+			t.Fatal("pickBoon offered BoonBonusCard when no eligible cards exist")
+		}
+	}
+	player := &domain.Player{}
+	s := &WisemanScreen{City: city, Player: player}
+	s.grantBoon()
+	if len(player.BonusDuelCards) != 0 {
+		t.Fatalf("granted %d bonus cards when none are eligible, want 0", len(player.BonusDuelCards))
+	}
+}
+
 func TestGrantBoonEnemyDeckInfo(t *testing.T) {
 	city := &domain.City{WisemanBoon: domain.BoonEnemyDeckInfo}
 	player := &domain.Player{}

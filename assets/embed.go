@@ -89,3 +89,9 @@ func Exists(name string) bool {
 	_, err := fs.Stat(FS(), name)
 	return err == nil
 }
+
+// IsBasePathHidden reports whether the active overlay hides a base asset path.
+func IsBasePathHidden(name string) bool {
+	layered, ok := FS().(*LayeredFS)
+	return ok && layered.HidesLowerLayers(name)
+}

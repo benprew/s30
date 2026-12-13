@@ -116,24 +116,19 @@ Main Goroutine (Ebiten)
 │       ├── human.ToTUI() channel ──> DuelScreen reads messages
 │       └── human.ChoiceRequests() channel ──> DuelScreen reads prompts
 │
-├── [goroutine pool] Card Image Preloader (6 workers)
-│   └── Buffered channel (cap 64) distributes cards to workers
-│       └── Each worker: HTTP GET → decode PNG → store in sync.Map
-│
-└── [ad-hoc goroutines] On-demand card image fetches
-    └── Triggered when CardImage() finds uncached card
-        └── fetchingSet (sync.Map) prevents duplicate fetches
+└── [goroutine pool] CardImageCache shared queue (up to four workers)
+    ├── Background JIT hints: player collection on world load, shop stock on city entry, opponent deck on duel start
+    └── On-demand priority requests when CardImage() hits an uncached card (jumps to front of queue)
 ```
 
 ### Synchronization Primitives
 
 | Primitive | Location | Purpose |
 |-----------|----------|---------|
-| `sync.Map` (×3) | `card_image_fetcher.go` | `cardImages` cache, `fetchingSet` dedup, `labeledBlankCards` cache |
-| `sync.Once` | `card_image_fetcher.go` | Lazy decode of blank card template |
-| `sync.WaitGroup` | `card_image_fetcher.go` | Wait for 6 preload workers to finish |
+| `sync.Map` (×2) | `card_image_fetcher.go` | Lock-free `CardImageCache.images` and `labeledBlanks` lookups |
+| `sync.Mutex` | `card_image_fetcher.go` | Protect queue, in-flight dedup, retry backoff, session cancellation, and blank template |
+| `sync.WaitGroup` | `card_image_fetcher.go` | Optional synchronous wait for `PreloadCardImages` callers |
 | Channels | `duel.go` / mage-go | Game state messages and choice requests between MTG engine and UI |
-| Buffered channel (64) | `card_image_fetcher.go` | Card distribution to worker pool |
 
 ### Communication Pattern: Duel
 
@@ -165,8 +160,7 @@ Program start
   │     ├── LoadParsedAbilities() + ApplyParsedAbilities()
   │     ├── Load rogues from TOML configs
   │     ├── Generate world (Perlin noise terrain, cities, roads)
-  │     ├── Create player (starting deck by color + difficulty)
-  │     └── go PreloadCardImages() — background fetch
+  │     └── Create player (starting deck by color + difficulty)
   │
   ├── ebiten.RunGame(g)
   │     └── Main loop: Update() → Draw() → repeat at 10 TPS
@@ -323,20 +317,22 @@ compressed saves in the browser origin's `localStorage`.
 
 ### Asset Packaging
 
-Sprites, fonts, card data, and configs are compiled into the binary via Go's
-`embed` package. Every Make binary target and GitHub release build downloads
-card artwork into an ignored ZIP archive and compiles it into the binary with
-the `embedded_card_images` build tag. A clean checkout therefore does not need
-the ZIP to exist before the build starts. At launch, every image in the archive
-is decoded into the cache; an absent image still falls back to its Scryfall URL.
-Direct Go builds without the tag remain supported and fetch artwork on demand.
+Go's `embed` package compiles sprites, fonts, card data, and configs into the
+binary. When a new game starts or a save loads, the game preloads artwork for
+the player's collection and bonus duel cards in the background. Screens
+request other artwork during play. The game caches each image in memory.
+If the image is unavailable locally, the game uses the printing's border crop
+URL or its PNG URL if the border crop URL is empty.
+To bundle artwork in a custom build, put a ZIP archive in
+`assets/art/cardimages.zip` and build with `-tags embedded_card_images`.
+The game indexes the archive at startup and decodes each image on demand.
 
 ```
-Embedded binary (self-contained when the archive is complete)
+Game binary
 ├── Embedded: sprites, fonts, card DB, configs, UI art
-├── Embedded: generated card artwork ZIP
-│             └── Decoded into sync.Map at launch
-└── Fallback: missing card artwork from Scryfall API (HTTP GET)
+├── Optional: local card artwork ZIP
+│             └── Indexed at launch and decoded on demand
+└── Fallback: missing card artwork from Scryfall image URLs
 ```
 
 ### Android Deployment
@@ -510,7 +506,7 @@ Game.Draw()
 
 2. Game.NewGame()
    ├── LoadCardDatabase()
-   │     └── Decompress zstd → parse JSON → 30k cards sorted by name
+   │     └── Decompress zstd → parse JSON → card definitions sorted by name
    ├── LoadParsedAbilities() + ApplyParsedAbilities()
    │     └── Enriches cards with structured ability data
    ├── LoadRogues()
@@ -525,6 +521,6 @@ Game.Draw()
    │     ├── Starting gold (250/200/150/100 by difficulty)
    │     ├── Min deck size (30/35/40/40)
    │     └── GenerateStartingDeck(color) → themed 40-card deck
-   └── go PreloadCardImages(priorityCards)
-         └── 6 workers fetch card art from Scryfall in background
+   └── Open the world screen
+         └── Preload the player's collection and bonus duel card artwork in the background
 ```

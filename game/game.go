@@ -149,12 +149,12 @@ func NewGameWithOptions(options Options) (*Game, error) {
 			return nil, fmt.Errorf("failed to activate mod %q: %w", options.Mod, err)
 		}
 	} else {
-		loadedCardImages, err := domain.LoadEmbeddedCardImages()
+		indexedCardImages, err := domain.IndexEmbeddedCardImages()
 		if err != nil {
-			return nil, fmt.Errorf("failed to load embedded card images: %w", err)
+			return nil, fmt.Errorf("failed to index embedded card images: %w", err)
 		}
-		if loadedCardImages > 0 {
-			fmt.Printf("Loaded %d embedded card images\n", loadedCardImages)
+		if indexedCardImages > 0 {
+			fmt.Printf("Indexed %d embedded card images\n", indexedCardImages)
 		}
 	}
 
@@ -264,7 +264,7 @@ func (g *Game) initWorld(level *world.Level) error {
 	g.screenMap[screenui.LoadGameScr] = screens.NewLoadGameScreen()
 	g.screenMap[screenui.DuelAnteScr] = screens.NewDuelAnteScreen()
 
-	go domain.PreloadCardImages(domain.CollectPriorityCards(level.Player))
+	domain.EnqueueCardImages(domain.CollectPriorityCards(level.Player))
 	g.audio.PlayBGM(gameaudio.BGMCity)
 
 	return nil

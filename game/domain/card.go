@@ -270,13 +270,11 @@ func (card *Card) fullCardImage() *ebiten.Image {
 }
 
 func (art Artwork) fullCardImage() *ebiten.Image {
-	if cached, ok := cardImages.Load(art.ID); ok {
-		return cached.(*ebiten.Image)
+	if cached, ok := defaultCardImageCache.Get(art.ID); ok {
+		return cached
 	}
-	if _, alreadyFetching := fetchingSet.LoadOrStore(art.ID, true); !alreadyFetching {
-		go fetchAndCacheArtwork(art)
-	}
-	return labeledBlankCard(art.CardName)
+	defaultCardImageCache.EnqueuePriority(art)
+	return defaultCardImageCache.labeledBlank(art.CardName)
 }
 
 func (c *Card) SalePrice(city *City) int {

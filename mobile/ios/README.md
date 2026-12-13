@@ -8,25 +8,19 @@ documents directory.
 
 ## Local Builds
 
-To build the iOS project locally on macOS with Xcode installed:
+Build the iOS project locally on macOS with Xcode installed. The game preloads
+the player's artwork in the background and fetches other artwork as needed.
 
-1. Download and process card assets:
-
-```bash
-uv run python utils/download_card_images.py assets/card_info/scryfall_cards.json.zst
-```
-
-2. Build the Ebitengine xcframework:
+1. Build the Ebitengine xcframework.
 
 ```bash
-go run github.com/hajimehoshi/ebiten/v2/cmd/ebitenmobile@v2.9.9 bind \
+go run github.com/hajimehoshi/ebiten/v2/cmd/ebitenmobile@v2.10.2 bind \
   -target ios \
-  -tags embedded_card_images \
   -o ./mobile/ios/s30/Mobile.xcframework \
   ./mobile
 ```
 
-3. Open `mobile/ios/s30.xcodeproj` in Xcode or build via command line:
+2. Open `mobile/ios/s30.xcodeproj` in Xcode or build it with the following command.
 
 ```bash
 xcodebuild -project mobile/ios/s30.xcodeproj \

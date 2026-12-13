@@ -35,7 +35,7 @@ func (c *Card) DefaultArtwork() Artwork {
 
 // ImageLoaded reports whether the printing's image is cached.
 func (a Artwork) ImageLoaded() bool {
-	_, ok := cardImages.Load(a.ID)
+	_, ok := defaultCardImageCache.Get(a.ID)
 	return ok
 }
 

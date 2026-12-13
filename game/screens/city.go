@@ -47,6 +47,7 @@ func NewCityScreen(city *domain.City, player *domain.Player, level *world.Level)
 	if city.WisemanBoon == domain.BoonNone {
 		city.WisemanBoon = pickBoon(city, level)
 	}
+	domain.EnqueueCardImages(domain.CollectShopArtworks(city))
 	return &CityScreen{
 		Buttons: mkButtons(SCALE-0.4, city, player),
 		City:    city,
@@ -68,7 +69,7 @@ func pickBoon(city *domain.City, level *world.Level) domain.BoonType {
 			options = append(options, domain.BoonWorldMagicLocation)
 		}
 	}
-	if len(domain.CARDS) > 0 {
+	if len(eligibleBonusCards()) > 0 {
 		for range 2 {
 			options = append(options, domain.BoonBonusCard)
 		}

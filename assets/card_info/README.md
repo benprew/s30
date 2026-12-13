@@ -1,8 +1,7 @@
 # Card Lists
 
-List of all cards in MTG, from Scryfall's bulk card list.
-
-See: https://scryfall.com/docs/api/bulk-data
+The compressed card database contains card definitions and artwork URLs from
+[Scryfall's bulk data](https://scryfall.com/docs/api/bulk-data).
 
 ## Building Stripped Version
 
@@ -38,16 +37,14 @@ Each variant has a stable ID based on its set, collector number, and card name.
 
 ```bash
 uv run python utils/update_cards_json.py bulk.json --art-sets lea,2ed,unh
-uv run python utils/download_card_images.py assets/card_info/scryfall_cards.json.zst
 ```
 
-The downloader includes every artwork variant in `assets/art/cardimages.zip`.
-Rebuild the game to use the regenerated `.zst` card database. Standalone builds
-use `-tags embedded_card_images` to include the image archive; other builds
-fetch images from the same URLs at runtime.
+Rebuild the game to use the updated `.zst` card database. When a new game starts
+or a save loads, the game preloads artwork for the player's collection and bonus
+duel cards in the background. Other artwork loads when a screen requests it.
+The game caches the images in memory. Custom builds can include an existing
+`assets/art/cardimages.zip` with `-tags embedded_card_images`.
 
-The current snapshot contains 642 card definitions and 1,010 artwork printings
-from the configured sets. Regenerate artwork from the complete Scryfall
-printing data. Reformatting an older database with one printing per name
-cannot restore the discarded images. The Antiquities Mishra's Factory entry
-includes collector numbers `80a`, `80b`, `80c`, and `80d`.
+Use the complete Scryfall printing data to regenerate alternate artwork URLs.
+For example, the Antiquities Mishra's Factory entry includes collector numbers
+`80a`, `80b`, `80c`, and `80d`.

@@ -1,29 +1,21 @@
 package domain
 
-import (
-	"testing"
-
-	"github.com/hajimehoshi/ebiten/v2"
-)
+import "testing"
 
 // Tokens without a printing still show their name, so a Tetravite reads as a
 // Tetravite rather than as a blank card.
 func TestFetchAndCacheCardImageWithoutURLKeepsTheName(t *testing.T) {
-	cardImages.Clear()
-	labeledBlankCards.Clear()
-	t.Cleanup(func() {
-		cardImages.Clear()
-		labeledBlankCards.Clear()
-	})
+	ClearCardImageCache()
+	t.Cleanup(ClearCardImageCache)
 
 	card := &Card{CardName: "Tetravite"}
 	fetchAndCacheArtwork(card.DefaultArtwork())
 
-	cached, ok := cardImages.Load(card.DefaultArtwork().ID)
+	cached, ok := defaultCardImageCache.Get(card.DefaultArtwork().ID)
 	if !ok {
 		t.Fatal("card without a URL was not cached")
 	}
-	if cached.(*ebiten.Image) != labeledBlankCard(card.CardName) {
+	if cached != labeledBlankCard(card.CardName) {
 		t.Error("card without a URL cached an unlabeled blank instead of a labeled one")
 	}
 }
