@@ -3,13 +3,13 @@ package domain
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"path"
 	"sync"
 	"sync/atomic"
@@ -17,8 +17,33 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/hajimehoshi/ebiten/v2"
 	"golang.org/x/image/draw"
 )
+
+func labeledBlankCard(name string) *ebiten.Image {
+	return defaultCardImageCache.labeledBlank(name)
+}
+
+func loadCardImagesFromArchive(data []byte) (int, error) {
+	return defaultCardImageCache.loadArchive(data)
+}
+
+func fetchAndCacheArtwork(card Artwork) {
+	defaultCardImageCache.fetchAndCache(defaultCardImageCache.currentSession(), context.Background(), card)
+}
+
+func (c *CardImageCache) setInFlightForTest(id string, active bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if active {
+		c.entries[id] = &artworkEntry{state: artworkFetching}
+		return
+	}
+	if entry := c.entries[id]; entry != nil && entry.state == artworkFetching {
+		delete(c.entries, id)
+	}
+}
 
 func TestLoadCardImagesFromArchiveCachesEveryValidImage(t *testing.T) {
 	ClearCardImageCache()
@@ -57,18 +82,14 @@ func TestFetchAndCacheCardImageUsesURLWhenImageIsMissing(t *testing.T) {
 	t.Cleanup(ClearCardImageCache)
 
 	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	withCardImageTransport(t, func(_ *http.Request) (*http.Response, error) {
 		requests.Add(1)
-		w.Header().Set("Content-Type", "image/jpeg")
-		if err := jpeg.Encode(w, solidCardImage(color.RGBA{B: 0xff, A: 0xff}), nil); err != nil {
-			t.Errorf("encode response: %v", err)
-		}
-	}))
-	t.Cleanup(server.Close)
+		return jpegHTTPResponse(t, color.RGBA{B: 0xff, A: 0xff}), nil
+	})
 
 	card := Artwork{
 		CardName:      "Remote Card",
-		BorderCropURL: server.URL,
+		BorderCropURL: "https://example.test/tst-3-remote-card",
 		ID:            "tst-3-remote-card",
 	}
 	fetchAndCacheArtwork(card)
@@ -81,44 +102,47 @@ func TestFetchAndCacheCardImageUsesURLWhenImageIsMissing(t *testing.T) {
 	}
 }
 
-func TestPreloadCardImagesOnlyFetchesPriorityCards(t *testing.T) {
-	ClearCardImageCache()
-	t.Cleanup(ClearCardImageCache)
-
+func TestEnqueueCardImagesFetchesRequestedCards(t *testing.T) {
 	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	withCardImageTransport(t, func(_ *http.Request) (*http.Response, error) {
 		requests.Add(1)
-		w.Header().Set("Content-Type", "image/jpeg")
-		if err := jpeg.Encode(w, solidCardImage(color.RGBA{B: 0xff, A: 0xff}), nil); err != nil {
-			t.Errorf("encode response: %v", err)
-		}
-	}))
-	t.Cleanup(server.Close)
+		return jpegHTTPResponse(t, color.RGBA{B: 0xff, A: 0xff}), nil
+	})
 
 	priority := []Artwork{
 		{
 			CardName:      "Priority 1",
-			BorderCropURL: server.URL,
+			BorderCropURL: "https://example.test/tst-p1",
 			ID:            "tst-p1",
 		},
 		{
 			CardName:      "Priority 2",
-			BorderCropURL: server.URL,
+			BorderCropURL: "https://example.test/tst-p2",
 			ID:            "tst-p2",
+		},
+		{
+			CardName:      "Priority 1",
+			BorderCropURL: "https://example.test/tst-p1",
+			ID:            "tst-p1",
 		},
 	}
 
-	PreloadCardImages(priority)
+	synctest.Test(t, func(t *testing.T) {
+		ClearCardImageCache()
+		t.Cleanup(ClearCardImageCache)
+		EnqueueCardImages(priority)
+		synctest.Wait()
 
-	if requests.Load() != 2 {
-		t.Fatalf("HTTP requests = %d, want 2", requests.Load())
-	}
-	if _, ok := defaultCardImageCache.Get("tst-p1"); !ok {
-		t.Fatal("priority card 1 was not cached")
-	}
-	if _, ok := defaultCardImageCache.Get("tst-p2"); !ok {
-		t.Fatal("priority card 2 was not cached")
-	}
+		if requests.Load() != 2 {
+			t.Fatalf("HTTP requests = %d, want 2", requests.Load())
+		}
+		if _, ok := defaultCardImageCache.Get("tst-p1"); !ok {
+			t.Fatal("priority card 1 was not cached")
+		}
+		if _, ok := defaultCardImageCache.Get("tst-p2"); !ok {
+			t.Fatal("priority card 2 was not cached")
+		}
+	})
 }
 
 func TestCollectPriorityCardsOnlyIncludesPlayerCards(t *testing.T) {
@@ -184,6 +208,18 @@ func TestCollectShopAndCharacterArtworks(t *testing.T) {
 	if len(charArts) != 2 {
 		t.Fatalf("CollectCharacterArtworks() = %d artworks, want 2", len(charArts))
 	}
+
+	shopWithNils := &City{CardsForSale: ShopStock{nil, &OwnedCard{}, c1.Printing("shop-1")}}
+	if got := CollectShopArtworks(shopWithNils); len(got) != 1 || got[0].ID != "shop-1" {
+		t.Fatalf("CollectShopArtworks(with nils) = %v, want only shop-1", got)
+	}
+	playerWithDupBonus := &Player{
+		Character:      Character{CardCollection: cc},
+		BonusDuelCards: []*Card{nil, c1},
+	}
+	if got := CollectPriorityCards(playerWithDupBonus); len(got) != 2 {
+		t.Fatalf("CollectPriorityCards(with duplicate bonus) = %d artworks, want 2", len(got))
+	}
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -205,38 +241,44 @@ func jpegHTTPResponse(t *testing.T, fill color.Color) *http.Response {
 	}
 }
 
-func withCardImageTransport(t *testing.T, fn roundTripFunc) {
+func withCacheTransport(t *testing.T, cache *CardImageCache, fn roundTripFunc) {
 	t.Helper()
-	prev := http.DefaultTransport
-	http.DefaultTransport = fn
+	cache.mu.Lock()
+	prev := cache.client
+	clone := *prev
+	clone.Transport = fn
+	cache.client = &clone
+	cache.mu.Unlock()
 	t.Cleanup(func() {
-		http.DefaultTransport = prev
+		cache.mu.Lock()
+		cache.client = prev
+		cache.mu.Unlock()
 	})
 }
 
-func TestPreloadCardImagesCancelsOnCacheClear(t *testing.T) {
-	ClearCardImageCache()
-	t.Cleanup(ClearCardImageCache)
+func withCardImageTransport(t *testing.T, fn roundTripFunc) {
+	t.Helper()
+	withCacheTransport(t, defaultCardImageCache, fn)
+}
 
+func TestWithCardImageTransportLeavesDefaultTransportUntouched(t *testing.T) {
+	before := http.DefaultTransport
+	withCardImageTransport(t, func(_ *http.Request) (*http.Response, error) {
+		return jpegHTTPResponse(t, color.RGBA{R: 0xff, A: 0xff}), nil
+	})
+	if http.DefaultTransport != before {
+		t.Fatal("injecting cache transport must not replace http.DefaultTransport")
+	}
+}
+
+func TestEnqueueCardImagesCancelsOnCacheClear(t *testing.T) {
 	var requests atomic.Int32
 	var canceled atomic.Int32
-	firstStarted := make(chan struct{})
-	var signalOnce sync.Once
-	release := make(chan struct{})
-	var releaseOnce sync.Once
-	releaseAll := func() { releaseOnce.Do(func() { close(release) }) }
-	t.Cleanup(releaseAll)
-
 	withCardImageTransport(t, func(req *http.Request) (*http.Response, error) {
 		requests.Add(1)
-		signalOnce.Do(func() { close(firstStarted) })
-		select {
-		case <-req.Context().Done():
-			canceled.Add(1)
-			return nil, req.Context().Err()
-		case <-release:
-			return jpegHTTPResponse(t, color.RGBA{R: 0xff, A: 0xff}), nil
-		}
+		<-req.Context().Done()
+		canceled.Add(1)
+		return nil, req.Context().Err()
 	})
 
 	priority := make([]Artwork, 8)
@@ -249,24 +291,17 @@ func TestPreloadCardImagesCancelsOnCacheClear(t *testing.T) {
 		}
 	}
 
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		PreloadCardImages(priority)
-	}()
-
-	<-firstStarted
-	ClearCardImageCache()
-
-	select {
-	case <-done:
-	case <-time.After(200 * time.Millisecond):
-		releaseAll()
-		<-done
-	}
+	synctest.Test(t, func(t *testing.T) {
+		ClearCardImageCache()
+		t.Cleanup(ClearCardImageCache)
+		EnqueueCardImages(priority)
+		synctest.Wait()
+		ClearCardImageCache()
+		synctest.Wait()
+	})
 
 	if canceled.Load() == 0 {
-		t.Fatal("expected in-flight preload request context to be canceled on cache clear")
+		t.Fatal("expected in-flight fetch context to be canceled on cache clear")
 	}
 	if got := requests.Load(); got >= int32(len(priority)) {
 		t.Fatalf("HTTP requests = %d, want fewer than %d after cache clear", got, len(priority))
@@ -276,108 +311,79 @@ func TestPreloadCardImagesCancelsOnCacheClear(t *testing.T) {
 	}
 }
 
-func TestPreloadAndOnDemandFetchDeduplicateRequests(t *testing.T) {
-	t.Run("preload blocks duplicate on-demand fetch", func(t *testing.T) {
-		ClearCardImageCache()
-		t.Cleanup(ClearCardImageCache)
-
+func TestEnqueueAndOnDemandFetchDeduplicateRequests(t *testing.T) {
+	t.Run("enqueue blocks duplicate on-demand fetch", func(t *testing.T) {
 		var requests atomic.Int32
-		started := make(chan struct{})
-		var startOnce sync.Once
-		release := make(chan struct{})
-		t.Cleanup(func() {
-			select {
-			case <-release:
-			default:
-				close(release)
+		art := Artwork{
+			ID:            "dedup-enqueue-first",
+			CardName:      "Dedup Enqueue First",
+			BorderCropURL: "https://example.test/dedup-enqueue-first",
+		}
+
+		synctest.Test(t, func(t *testing.T) {
+			ClearCardImageCache()
+			t.Cleanup(ClearCardImageCache)
+
+			release := make(chan struct{})
+			withCardImageTransport(t, func(_ *http.Request) (*http.Response, error) {
+				requests.Add(1)
+				<-release
+				return jpegHTTPResponse(t, color.RGBA{G: 0xff, A: 0xff}), nil
+			})
+
+			EnqueueCardImages([]Artwork{art})
+			synctest.Wait()
+
+			if _, err := art.CardImage(CardViewFull); err != nil {
+				t.Fatalf("CardImage() error = %v", err)
+			}
+			close(release)
+			synctest.Wait()
+
+			if got := requests.Load(); got != 1 {
+				t.Fatalf("HTTP requests = %d, want 1", got)
+			}
+			if !art.ImageLoaded() {
+				t.Fatal("expected artwork to be cached after fetch completes")
 			}
 		})
-
-		withCardImageTransport(t, func(req *http.Request) (*http.Response, error) {
-			requests.Add(1)
-			startOnce.Do(func() { close(started) })
-			<-release
-			return jpegHTTPResponse(t, color.RGBA{G: 0xff, A: 0xff}), nil
-		})
-
-		art := Artwork{
-			ID:            "dedup-preload-first",
-			CardName:      "Dedup Preload First",
-			BorderCropURL: "https://example.test/dedup-preload-first",
-		}
-
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			PreloadCardImages([]Artwork{art})
-		}()
-
-		<-started
-		if _, err := art.CardImage(CardViewFull); err != nil {
-			t.Fatalf("CardImage() error = %v", err)
-		}
-		close(release)
-		<-done
-
-		if got := requests.Load(); got != 1 {
-			t.Fatalf("HTTP requests = %d, want 1", got)
-		}
-		if !art.ImageLoaded() {
-			t.Fatal("expected artwork to be cached after preload completes")
-		}
 	})
 
-	t.Run("on-demand fetch blocks duplicate preload", func(t *testing.T) {
-		ClearCardImageCache()
-		t.Cleanup(ClearCardImageCache)
-
+	t.Run("on-demand fetch blocks duplicate enqueue", func(t *testing.T) {
 		var requests atomic.Int32
-		started := make(chan struct{})
-		var startOnce sync.Once
-		release := make(chan struct{})
-		finished := make(chan struct{})
-		var finishOnce sync.Once
-
-		withCardImageTransport(t, func(req *http.Request) (*http.Response, error) {
-			requests.Add(1)
-			startOnce.Do(func() { close(started) })
-			<-release
-			resp := jpegHTTPResponse(t, color.RGBA{B: 0xff, A: 0xff})
-			finishOnce.Do(func() { close(finished) })
-			return resp, nil
-		})
-
 		art := Artwork{
 			ID:            "dedup-ondemand-first",
 			CardName:      "Dedup OnDemand First",
 			BorderCropURL: "https://example.test/dedup-ondemand-first",
 		}
 
-		if _, err := art.CardImage(CardViewFull); err != nil {
-			t.Fatalf("CardImage() error = %v", err)
-		}
-		<-started
+		synctest.Test(t, func(t *testing.T) {
+			ClearCardImageCache()
+			t.Cleanup(ClearCardImageCache)
 
-		preloadDone := make(chan struct{})
-		go func() {
-			defer close(preloadDone)
-			PreloadCardImages([]Artwork{art})
-		}()
+			release := make(chan struct{})
+			withCardImageTransport(t, func(_ *http.Request) (*http.Response, error) {
+				requests.Add(1)
+				<-release
+				return jpegHTTPResponse(t, color.RGBA{B: 0xff, A: 0xff}), nil
+			})
 
-		select {
-		case <-preloadDone:
-		case <-time.After(200 * time.Millisecond):
+			if _, err := art.CardImage(CardViewFull); err != nil {
+				t.Fatalf("CardImage() error = %v", err)
+			}
+			synctest.Wait()
+
+			EnqueueCardImages([]Artwork{art})
 			close(release)
-			<-preloadDone
-			t.Fatal("PreloadCardImages blocked instead of skipping already-fetching artwork")
-		}
+			synctest.Wait()
 
-		close(release)
-		<-finished
-
-		if got := requests.Load(); got != 1 {
-			t.Fatalf("HTTP requests = %d, want 1", got)
-		}
+			if got := requests.Load(); got != 1 {
+				t.Fatalf("HTTP requests = %d, want 1", got)
+			}
+			if !art.ImageLoaded() {
+				t.Fatal("expected artwork to be cached after fetch completes")
+			}
+		})
 	})
 }
 
@@ -433,7 +439,7 @@ func TestStaleOnDemandFetchCancelledOnCacheClear(t *testing.T) {
 	}
 }
 
-func TestStartPreloadCardImagesCancelsOnCacheClear(t *testing.T) {
+func TestEnqueueCardImagesImmediateClearCancels(t *testing.T) {
 	t.Cleanup(ClearCardImageCache)
 
 	withCardImageTransport(t, func(req *http.Request) (*http.Response, error) {
@@ -449,7 +455,7 @@ func TestStartPreloadCardImagesCancelsOnCacheClear(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		ClearCardImageCache()
-		StartPreloadCardImages([]Artwork{art})
+		EnqueueCardImages([]Artwork{art})
 		ClearCardImageCache()
 		synctest.Wait()
 	})
@@ -517,6 +523,98 @@ func TestTransientHTTPFailureRetriesAndDoesNotCacheBlank(t *testing.T) {
 			t.Fatal("expected card image to load after transient failure cleared")
 		}
 		ClearCardImageCache()
+	})
+}
+
+func TestTransientHTTPFailurePreservesExponentialBackoff(t *testing.T) {
+	var attempts atomic.Int32
+	withCardImageTransport(t, func(_ *http.Request) (*http.Response, error) {
+		if attempts.Add(1) <= 2 {
+			return &http.Response{
+				StatusCode: http.StatusServiceUnavailable,
+				Body:       io.NopCloser(bytes.NewReader(nil)),
+			}, nil
+		}
+		return jpegHTTPResponse(t, color.RGBA{G: 0xff, A: 0xff}), nil
+	})
+
+	art := Artwork{
+		ID:            "backoff-card",
+		CardName:      "Backoff Card",
+		BorderCropURL: "https://example.test/backoff-card",
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		ClearCardImageCache()
+		t.Cleanup(ClearCardImageCache)
+		EnqueueCardImages([]Artwork{art})
+		synctest.Wait()
+
+		time.Sleep(cardImageRetryBase)
+		EnqueueCardImages([]Artwork{art})
+		synctest.Wait()
+		if attempts.Load() != 2 {
+			t.Fatalf("attempts after first backoff = %d, want 2", attempts.Load())
+		}
+
+		// The second failure doubles the backoff to 2*cardImageRetryBase.
+		time.Sleep(cardImageRetryBase)
+		EnqueueCardImages([]Artwork{art})
+		synctest.Wait()
+		if attempts.Load() != 2 {
+			t.Fatalf("attempts during doubled backoff = %d, want 2", attempts.Load())
+		}
+
+		time.Sleep(cardImageRetryBase)
+		EnqueueCardImages([]Artwork{art})
+		synctest.Wait()
+		if attempts.Load() != 3 {
+			t.Fatalf("attempts after doubled backoff = %d, want 3", attempts.Load())
+		}
+		if !art.ImageLoaded() {
+			t.Fatal("expected card image to load after third attempt")
+		}
+	})
+}
+
+func TestCacheRemovesQueuedArtworkFromQueue(t *testing.T) {
+	var fetchedQueued atomic.Bool
+	arts := []Artwork{
+		{ID: "busy-1", CardName: "Busy 1", BorderCropURL: "https://example.test/busy-1"},
+		{ID: "busy-2", CardName: "Busy 2", BorderCropURL: "https://example.test/busy-2"},
+		{ID: "busy-3", CardName: "Busy 3", BorderCropURL: "https://example.test/busy-3"},
+		{ID: "busy-4", CardName: "Busy 4", BorderCropURL: "https://example.test/busy-4"},
+		{ID: "queued-direct-cache", CardName: "Queued", BorderCropURL: "https://example.test/queued-direct-cache"},
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		ClearCardImageCache()
+		t.Cleanup(ClearCardImageCache)
+
+		release := make(chan struct{})
+		withCardImageTransport(t, func(req *http.Request) (*http.Response, error) {
+			id := path.Base(req.URL.Path)
+			if id == "queued-direct-cache" {
+				fetchedQueued.Store(true)
+				return jpegHTTPResponse(t, color.RGBA{R: 0xff, A: 0xff}), nil
+			}
+			<-release
+			return jpegHTTPResponse(t, color.RGBA{B: 0xff, A: 0xff}), nil
+		})
+
+		EnqueueCardImages(arts)
+		synctest.Wait()
+
+		CacheCardImage("queued-direct-cache", solidCardImage(color.RGBA{G: 0xff, A: 0xff}))
+		close(release)
+		synctest.Wait()
+
+		if fetchedQueued.Load() {
+			t.Fatal("directly cached artwork was still fetched from the queue")
+		}
+		if _, ok := defaultCardImageCache.Get("queued-direct-cache"); !ok {
+			t.Fatal("directly cached artwork is missing from cache")
+		}
 	})
 }
 
@@ -589,7 +687,7 @@ func TestCardImageCacheBoundsWorkersAcrossMixedFetches(t *testing.T) {
 		id := "bound-preload-" + string(rune('a'+i))
 		preload[i] = Artwork{ID: id, CardName: id, BorderCropURL: "https://example.test/" + id}
 	}
-	StartPreloadCardImages(preload)
+	EnqueueCardImages(preload)
 
 	for i := range 6 {
 		id := "bound-ondemand-" + string(rune('a'+i))
@@ -660,7 +758,7 @@ func TestCardImageCachePrioritizesOnDemandOverQueuedPreload(t *testing.T) {
 		{ID: "1-bg-1", CardName: "BG 1", BorderCropURL: "https://example.test/1-bg-1"},
 		{ID: "1-bg-2", CardName: "BG 2", BorderCropURL: "https://example.test/1-bg-2"},
 	}
-	StartPreloadCardImages(preload)
+	EnqueueCardImages(preload)
 
 	for range 4 {
 		<-initialFull

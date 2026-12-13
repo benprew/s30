@@ -172,23 +172,23 @@ func TestReloadCardImagesModZipPrecedenceAndRemoval(t *testing.T) {
 	}
 }
 
-func TestCardImageCacheGenerationDropsStaleStore(t *testing.T) {
+func TestCardImageCacheSessionDropsStaleStore(t *testing.T) {
 	t.Cleanup(ClearCardImageCache)
 	ClearCardImageCache()
 
-	staleGen := defaultCardImageCache.currentGen()
+	staleSession := defaultCardImageCache.currentSession()
 	ClearCardImageCache()
 
 	img := image.NewRGBA(image.Rect(0, 0, CardFullWidth, CardFullHeight))
-	defaultCardImageCache.cacheForGen(staleGen, "stale-card-id", img)
+	defaultCardImageCache.cacheForSession(staleSession, "stale-card-id", img)
 
 	if _, ok := defaultCardImageCache.Get("stale-card-id"); ok {
-		t.Fatal("stale generation image must not be stored after cache clear")
+		t.Fatal("stale session image must not be stored after cache clear")
 	}
 
-	curGen := defaultCardImageCache.currentGen()
-	defaultCardImageCache.cacheForGen(curGen, "fresh-card-id", img)
+	curSession := defaultCardImageCache.currentSession()
+	defaultCardImageCache.cacheForSession(curSession, "fresh-card-id", img)
 	if _, ok := defaultCardImageCache.Get("fresh-card-id"); !ok {
-		t.Fatal("current generation image should be stored")
+		t.Fatal("current session image should be stored")
 	}
 }

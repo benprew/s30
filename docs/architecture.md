@@ -125,9 +125,8 @@ Main Goroutine (Ebiten)
 
 | Primitive | Location | Purpose |
 |-----------|----------|---------|
-| `sync.Map` (×2) | `card_image_fetcher.go` | Lock-free `CardImageCache.images` and `labeledBlanks` lookups |
-| `sync.Mutex` | `card_image_fetcher.go` | Protect queue, in-flight dedup, retry backoff, session cancellation, and blank template |
-| `sync.WaitGroup` | `card_image_fetcher.go` | Optional synchronous wait for `PreloadCardImages` callers |
+| `sync.RWMutex` | `card_image_fetcher.go` | Protect `CardImageCache.entries`, indexed fetch queue, session lifecycle, archive indexes, and HTTP client |
+| `sync.Mutex` | `card_image_fetcher.go` | Protect `blankImage` template and `labeledBlanks` cache |
 | Channels | `duel.go` / mage-go | Game state messages and choice requests between MTG engine and UI |
 
 ### Communication Pattern: Duel
