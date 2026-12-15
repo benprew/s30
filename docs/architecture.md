@@ -303,8 +303,7 @@ The physical view describes how the software maps to hardware and deployment tar
 |--------|----|------|--------|-----|
 | Linux desktop | linux | amd64 | `dist/s30` | Yes |
 | Linux ARM | linux | arm64 | release workflow | Yes |
-| macOS Intel | darwin | amd64 | `dist/s30_mac` | Yes |
-| macOS Apple Silicon | darwin | arm64 | `dist/s30_mac_arm` | Yes |
+| macOS universal | darwin | amd64 + arm64 | `dist/s30_mac.dmg` containing `S30.app` | Yes |
 | Windows | windows | amd64 | `dist/s30.exe` | Yes |
 | Windows ARM | windows | arm64 | `dist/s30_arm64.exe` | Yes |
 | WebAssembly | js | wasm | `dist/s30.wasm` | No |

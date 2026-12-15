@@ -10,7 +10,13 @@ import (
 	"testing"
 )
 
-func signedRelease(t *testing.T, platform string, payload, helper []byte) (*Release, string) {
+type signedMetadata struct {
+	Version   string
+	Manifest  []byte
+	Signature string
+}
+
+func signedRelease(t *testing.T, platform string, payload []byte) (*signedMetadata, string) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -18,19 +24,14 @@ func signedRelease(t *testing.T, platform string, payload, helper []byte) (*Rele
 	}
 	artifact := testArtifact("s30", payload)
 	pkg := Package{Artifact: artifact, VersionCode: 42}
-	if helper != nil {
-		a := testArtifact("s30-updater", helper)
-		pkg.Helper = &a
-	}
 	m := Manifest{Schema: 1, Version: "v2.0.0", Platforms: map[string]Package{platform: pkg}}
 	data, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Release{
+	return &signedMetadata{
 		Version: m.Version, Manifest: data,
 		Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(priv, data)),
-		Downloads: map[string]string{platform: artifact.URL},
 	}, base64.StdEncoding.EncodeToString(pub)
 }
 
@@ -40,9 +41,9 @@ func testArtifact(name string, data []byte) Artifact {
 }
 
 func TestManifestVerification(t *testing.T) {
-	r, key := signedRelease(t, "windows/amd64", []byte("game"), []byte("helper"))
+	r, key := signedRelease(t, "windows/amd64", []byte("game"))
 	m, err := VerifyManifest(r.Manifest, r.Signature, key)
-	if err != nil || m.Version != r.Version || m.Platforms["windows/amd64"].Helper == nil {
+	if err != nil || m.Version != r.Version || m.Platforms["windows/amd64"].Size != 4 {
 		t.Fatalf("VerifyManifest = %+v, %v", m, err)
 	}
 	for _, tc := range []struct {

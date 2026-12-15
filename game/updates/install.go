@@ -2,11 +2,11 @@ package updates
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -15,13 +15,12 @@ import (
 )
 
 type Prepared struct {
-	dir            string
-	payload        string
-	helper         string
-	plan           installPlan
-	installer      AndroidInstaller
-	artifact       Artifact
-	helperArtifact Artifact
+	dir       string
+	payload   string
+	target    string
+	original  string
+	installer AndroidInstaller
+	artifact  Artifact
 }
 
 func automaticPlatform(platform string) bool {
@@ -89,14 +88,14 @@ func prepareDesktop(ctx context.Context, client *http.Client, release *Release, 
 		return nil, errors.New("use your package manager to update this installation")
 	}
 	pkg := release.pkg
-	if pkg == nil || pkg.Helper == nil {
+	if pkg == nil {
 		return nil, errors.New("automatic update has not been verified")
 	}
 	info, err := os.Lstat(target)
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0 {
 		return nil, errors.New("the installed executable is not a regular file")
 	}
-	oldHash, err := fileChecksum(target)
+	original, err := fileChecksum(target)
 	if err != nil {
 		return nil, err
 	}
@@ -104,48 +103,14 @@ func prepareDesktop(ctx context.Context, client *http.Client, release *Release, 
 	if err != nil {
 		return nil, fmt.Errorf("the game directory must be writable: %w", err)
 	}
-	p := &Prepared{dir: dir, helperArtifact: *pkg.Helper}
+	p := &Prepared{dir: dir, target: target, original: original, artifact: pkg.Artifact}
 	defer func() {
 		if err != nil {
 			p.Cleanup()
 		}
 	}()
-	suffix := ""
-	if strings.HasPrefix(platform, "windows/") {
-		suffix = ".exe"
-	}
-	p.payload = filepath.Join(dir, "s30"+suffix)
-	p.helper = filepath.Join(dir, "s30-updater"+suffix)
-	total := pkg.Size + pkg.Helper.Size
-	report := func(offset int64) Progress {
-		return func(received, _ int64) {
-			if progress != nil {
-				progress(offset+received, total)
-			}
-		}
-	}
-	if err = download(ctx, client, pkg.Artifact, release.Version, p.payload, report(0)); err != nil {
-		return nil, err
-	}
-	if err = download(ctx, client, *pkg.Helper, release.Version, p.helper, report(pkg.Size)); err != nil {
-		return nil, err
-	}
-	if err = os.Chmod(p.payload, info.Mode().Perm()); err != nil {
-		return nil, err
-	}
-	if err = os.Chmod(p.helper, 0700); err != nil {
-		return nil, err
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return nil, err
-	}
-	p.plan = installPlan{Release: *release, Platform: platform, Target: target, ParentPID: os.Getpid(), OldSHA256: oldHash, Args: os.Args[1:], Workdir: cwd}
-	data, err := json.Marshal(p.plan)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(filepath.Join(dir, "plan.json"), data, 0600); err != nil {
+	p.payload = filepath.Join(dir, "download")
+	if err = download(ctx, client, pkg.Artifact, release.Version, p.payload, progress); err != nil {
 		return nil, err
 	}
 	return p, nil
@@ -185,7 +150,7 @@ func prepareAndroid(ctx context.Context, client *http.Client, release *Release, 
 	return p, nil
 }
 
-// Install starts the system installer. A true result requires the game to exit.
+// Install starts the new game or the Android installer. Exit the game if Install returns true.
 func (p *Prepared) Install() (bool, error) {
 	if p.installer != nil {
 		if err := verifyFile(p.payload, p.artifact); err != nil {
@@ -193,7 +158,14 @@ func (p *Prepared) Install() (bool, error) {
 		}
 		return false, p.installer.InstallUpdate(p.payload)
 	}
-	if err := launchHelper(p); err != nil {
+	if err := p.replaceAndRestart(func() error {
+		cmd := exec.Command(p.target, os.Args[1:]...)
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		_ = cmd.Process.Release()
+		return nil
+	}); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -202,6 +174,9 @@ func (p *Prepared) Install() (bool, error) {
 // Cleanup removes files from an update that has not started installation.
 func (p *Prepared) Cleanup() {
 	if p != nil && p.dir != "" {
+		if _, err := os.Lstat(filepath.Join(p.dir, "previous")); !os.IsNotExist(err) {
+			return
+		}
 		os.RemoveAll(p.dir)
 	}
 }

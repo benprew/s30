@@ -21,9 +21,21 @@ ifeq ($(OS),Windows_NT)
 	endif
 endif
 
-.PHONY: default run pprof duelprofile test test-flaky test-gui build winbuild macbuild webbuild webdeploy clean builddeps fedorabuilddeps osdeps fedoraosdeps pydeps lint test-duel-memory
+.PHONY: default run pprof duelprofile test test-flaky test-gui icons winres build winbuild macbuild macapp webbuild webdeploy clean builddeps fedorabuilddeps osdeps fedoraosdeps pydeps lint test-duel-memory
 
 default: build
+
+icons:
+	go run ./cmd/app-icons
+
+winres: export GOOS := $(shell go env GOHOSTOS)
+winres: export GOARCH := $(shell go env GOHOSTARCH)
+winres:
+	go generate desktop_icon.go
+
+ifeq ($(OS),Windows_NT)
+build run: winres
+endif
 
 run:
 	go run $(VERSION_FLAGS) . -v mtg,duel
@@ -56,9 +68,12 @@ build:
 
 winbuild: export GOOS=windows
 winbuild: export GOARCH=amd64
-winbuild:
+winbuild: winres
 	$(MKDIR_DIST)
 	go build -trimpath $(VERSION_FLAGS) -o $(DIST_DIR)/s30.exe .
+
+macapp:
+	VERSION="$(VERSION)" bash macos/build.sh
 
 macbuild: export MACOSX_DEPLOYMENT_TARGET=12.0
 macbuild: export CGO_ENABLED=1

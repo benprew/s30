@@ -136,8 +136,7 @@ func TestAndroidReleaseSigning(t *testing.T) {
 		},
 		"../../.github/workflows/release.yml": {
 			"secrets: inherit",
-			"artifacts/s30_android.apk/s30_android.apk.idsig",
-			"artifacts/s30_android.aab/s30_android.aab",
+			"artifacts/s30_android.apk/s30_android.apk",
 		},
 	}
 

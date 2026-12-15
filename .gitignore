@@ -1,6 +1,7 @@
 output*.png
 /s30
 /dist/
+/rsrc_windows_*.syso
 s30.wasm
 assets/art/carddata/*
 .agcli

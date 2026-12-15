@@ -81,6 +81,9 @@ func main() {
 		defer pprofLn.Close()
 	}
 
+	if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
+		setWindowIcon()
+	}
 	ebiten.SetWindowTitle("Shandalar 30")
 	// ebiten.SetWindowSize(1024, 768)
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
@@ -111,7 +114,8 @@ func main() {
 		}
 	}()
 
-	if err = ebiten.RunGame(g); err != nil && err != ebiten.Termination {
+	options := &ebiten.RunGameOptions{X11ClassName: "S30", X11InstanceName: "s30"}
+	if err = ebiten.RunGameWithOptions(g, options); err != nil && err != ebiten.Termination {
 		log.Fatal(err)
 	}
 

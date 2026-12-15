@@ -21,18 +21,17 @@ import (
 	"github.com/benprew/s30/game/version"
 )
 
-var releaseFiles = []struct{ platform, game, helper string }{
-	{"windows/amd64", "s30_windows.exe", "s30-updater_windows-amd64.exe"},
-	{"windows/arm64", "s30_windows-arm.exe", "s30-updater_windows-arm64.exe"},
-	{"linux/amd64", "s30_linux", "s30-updater_linux-amd64"},
-	{"linux/arm64", "s30_linux-arm", "s30-updater_linux-arm64"},
-	{"android", "s30_android.apk", ""},
-	{"darwin/amd64", "s30_mac-intel", ""},
-	{"darwin/arm64", "s30_mac-apple-silicon", ""},
+var releaseFiles = []struct{ platform, game string }{
+	{"windows/amd64", "s30_windows.exe"},
+	{"windows/arm64", "s30_windows-arm.exe"},
+	{"linux/amd64", "s30_linux"},
+	{"linux/arm64", "s30_linux-arm"},
+	{"android", "s30_android.apk"},
 }
 
 func main() {
 	keygen := flag.Bool("keygen", false, "create a signing seed and public key")
+	verifyKey := flag.String("verify-key", "", "verify that the base64 Ed25519 seed on stdin matches this base64 public key")
 	code := flag.Bool("android-version-code", false, "print the Android version code for a stable release")
 	releaseVersion := flag.String("version", "", "stable release tag")
 	artifacts := flag.String("artifacts", "artifacts", "directory of downloaded build artifacts")
@@ -42,6 +41,12 @@ func main() {
 	switch {
 	case *keygen:
 		err = generateKey(*out)
+	case *verifyKey != "":
+		var seed []byte
+		seed, err = io.ReadAll(io.LimitReader(os.Stdin, 256))
+		if err == nil {
+			_, _, err = verifyKeyPair(string(seed), *verifyKey)
+		}
 	case *code:
 		var value int64
 		value, err = version.AndroidVersionCode(*releaseVersion)
@@ -54,6 +59,19 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+func verifyKeyPair(seedInput, publicInput string) (ed25519.PrivateKey, string, error) {
+	seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(seedInput))
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return nil, "", errors.New("signing key must contain a base64 Ed25519 seed")
+	}
+	private := ed25519.NewKeyFromSeed(seed)
+	public := base64.StdEncoding.EncodeToString(private.Public().(ed25519.PublicKey))
+	if public != strings.TrimSpace(publicInput) {
+		return nil, "", errors.New("public key does not match signing key")
+	}
+	return private, public, nil
 }
 
 func generateKey(prefix string) error {
@@ -80,8 +98,8 @@ func generateKey(prefix string) error {
 	return nil
 }
 
-func releaseArtifact(root, folder, name, tag string) (updates.Artifact, error) {
-	f, err := os.Open(filepath.Join(root, folder, name))
+func releaseArtifact(root, name, tag string) (updates.Artifact, error) {
+	f, err := os.Open(filepath.Join(root, name, name))
 	if err != nil {
 		return updates.Artifact{}, err
 	}
@@ -102,14 +120,9 @@ func signRelease(tag, root, output string) error {
 	if err != nil {
 		return err
 	}
-	seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(os.Getenv("UPDATE_SIGNING_KEY")))
-	if err != nil || len(seed) != ed25519.SeedSize {
-		return errors.New("UPDATE_SIGNING_KEY must contain a base64 Ed25519 seed")
-	}
-	private := ed25519.NewKeyFromSeed(seed)
-	public := base64.StdEncoding.EncodeToString(private.Public().(ed25519.PublicKey))
-	if public != strings.TrimSpace(os.Getenv("UPDATE_PUBLIC_KEY")) {
-		return errors.New("UPDATE_PUBLIC_KEY does not match UPDATE_SIGNING_KEY")
+	private, public, err := verifyKeyPair(os.Getenv("UPDATE_SIGNING_KEY"), os.Getenv("UPDATE_PUBLIC_KEY"))
+	if err != nil {
+		return err
 	}
 	codeData, err := os.ReadFile(filepath.Join(root, "s30_android.apk", "s30_android.version"))
 	if err != nil {
@@ -120,19 +133,18 @@ func signRelease(tag, root, output string) error {
 		return errors.New("android build version code does not match the release version")
 	}
 	manifest := updates.Manifest{Schema: 1, Version: tag, Platforms: make(map[string]updates.Package)}
+	mac, err := releaseArtifact(root, "s30_mac.dmg", tag)
+	if err != nil {
+		return err
+	}
+	manifest.Platforms["darwin/amd64"] = updates.Package{Artifact: mac}
+	manifest.Platforms["darwin/arm64"] = updates.Package{Artifact: mac}
 	for _, entry := range releaseFiles {
-		artifact, readErr := releaseArtifact(root, entry.game, entry.game, tag)
+		artifact, readErr := releaseArtifact(root, entry.game, tag)
 		if readErr != nil {
 			return readErr
 		}
 		pkg := updates.Package{Artifact: artifact}
-		if entry.helper != "" {
-			helper, helperErr := releaseArtifact(root, entry.game, entry.helper, tag)
-			if helperErr != nil {
-				return helperErr
-			}
-			pkg.Helper = &helper
-		}
 		if entry.platform == "android" {
 			pkg.VersionCode = code
 		}

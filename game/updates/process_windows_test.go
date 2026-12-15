@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -31,56 +30,49 @@ func lockUpdateFile(t *testing.T, path string) func() {
 	return unlock
 }
 
-func TestWindowsReplacementRetriesSharingViolation(t *testing.T) {
+func TestWindowsLockedGameRemainsInstalled(t *testing.T) {
 	dir := t.TempDir()
-	target, payload := filepath.Join(dir, "game.exe"), filepath.Join(dir, "new.exe")
+	stage := filepath.Join(dir, ".s30-update-test")
+	if err := os.Mkdir(stage, 0700); err != nil {
+		t.Fatal(err)
+	}
+	target, payload := filepath.Join(dir, "game.exe"), filepath.Join(stage, "download")
 	for path, data := range map[string]string{target: "old", payload: "new"} {
 		if err := os.WriteFile(path, []byte(data), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
+	p := preparedDesktop(t, target, payload)
 	unlock := lockUpdateFile(t, target)
-	done := make(chan error, 1)
-	go func() { done <- replaceExecutable(payload, target) }()
-	select {
-	case err := <-done:
-		t.Fatalf("replacement stopped while the file was locked: %v", err)
-	case <-time.After(100 * time.Millisecond):
+	if restart, err := p.Install(); restart || err == nil {
+		t.Fatal("replaced a locked game")
 	}
 	unlock()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("replacement did not finish after the lock was removed")
-	}
 	data, err := os.ReadFile(target)
-	if err != nil || string(data) != "new" {
+	if err != nil || string(data) != "old" {
 		t.Fatalf("installed file = %q, %v", data, err)
 	}
 }
 
-func TestWindowsCleanupRetainsMarkerUntilHelperExits(t *testing.T) {
+func TestWindowsCleanupRetainsMarkerUntilGameExits(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, ".s30-update-completed")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"complete", "helper.exe"} {
+	for _, name := range []string{"complete", "previous"} {
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	unlock := lockUpdateFile(t, filepath.Join(dir, "helper.exe"))
-	cleanupDesktopUpdates(root)
+	unlock := lockUpdateFile(t, filepath.Join(dir, "previous"))
+	cleanupDesktopUpdates(root, "game.exe")
 	if _, err := os.Stat(filepath.Join(dir, "complete")); err != nil {
-		t.Fatalf("completion marker was lost while the helper was locked: %v", err)
+		t.Fatalf("completion marker was lost while the game was locked: %v", err)
 	}
 	unlock()
-	cleanupDesktopUpdates(root)
+	cleanupDesktopUpdates(root, "game.exe")
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Fatalf("completed update remains after the helper exits: %v", err)
+		t.Fatalf("completed update remains after the game exits: %v", err)
 	}
 }

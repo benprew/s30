@@ -3,8 +3,8 @@
 Release APKs and Android App Bundles are signed with the same upload key. The
 GitHub Actions workflow restores that key from repository secrets and passes the
 signing configuration to Gradle. Release APKs use v1, v2, v3, and v4 signing.
-The v4 signature is published as the separate `s30_android.apk.idsig` file that
-Android's v4 scheme requires.
+GitHub Releases lists the APK. The Actions run retains the Android App Bundle
+and the separate v4 signature file `s30_android.apk.idsig`.
 
 Configure these GitHub Actions repository secrets:
 

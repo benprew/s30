@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Shandalar 30
+Exec=s30
+Icon=s30
+StartupWMClass=S30
+Terminal=false
+Categories=Game;CardGame;

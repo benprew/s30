@@ -26,8 +26,7 @@ type Artifact struct {
 
 type Package struct {
 	Artifact
-	Helper      *Artifact `json:"helper,omitempty"`
-	VersionCode int64     `json:"version_code,omitempty"`
+	VersionCode int64 `json:"version_code,omitempty"`
 }
 
 type Manifest struct {
@@ -60,11 +59,6 @@ func VerifyManifest(data []byte, signature, publicKey string) (*Manifest, error)
 		if err := pkg.validate(manifest.Version); err != nil {
 			return nil, fmt.Errorf("%s: %w", platform, err)
 		}
-		if pkg.Helper != nil {
-			if err := pkg.Helper.validate(manifest.Version); err != nil {
-				return nil, err
-			}
-		}
 	}
 	return &manifest, nil
 }
@@ -90,26 +84,4 @@ func validDownloadURL(raw, releaseVersion string) bool {
 	name := strings.TrimPrefix(u.Path, prefix)
 	return version.Valid(releaseVersion) && strings.HasPrefix(u.Path, prefix) &&
 		name != "" && name != "." && name != ".." && !strings.Contains(name, "/")
-}
-
-func (r *Release) verifiedPackage(publicKey, platform string) (*Package, error) {
-	m, err := VerifyManifest(r.Manifest, r.Signature, publicKey)
-	if err != nil {
-		return nil, err
-	}
-	if m.Version != r.Version {
-		return nil, errors.New("update version does not match its signature")
-	}
-	pkg, ok := m.Platforms[platform]
-	if !ok {
-		return nil, errors.New("update has no file for this platform")
-	}
-	if platform == "android" {
-		if pkg.VersionCode <= androidVersionCode() {
-			return nil, errors.New("android update version code is not newer")
-		}
-	} else if automaticPlatform(platform) && pkg.Helper == nil {
-		return nil, errors.New("update has no installation helper")
-	}
-	return &pkg, nil
 }

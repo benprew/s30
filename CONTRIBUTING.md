@@ -96,7 +96,8 @@ Making builds for your OS:
 
 ```sh
 make winbuild       # Windows x86_64 → dist/s30.exe
-make macbuild       # macOS ARM → dist/s30_mac_arm
+make macbuild       # Build the Apple Silicon executable for development.
+make macapp         # Build the universal app with the release keys in README.md.
 make build          # native build → dist/s30
 ```
 
@@ -116,6 +117,17 @@ when a screen requests it.
 > -p`, `cp`, etc. for POSIX shells).
 
 Once `make build` and `make test` both run cleanly, you're ready to hack.
+
+### App icons
+
+Use `assets/art/app-icon.jpeg` as the source for all five platforms. After replacing it, run `make icons` and include the generated PNGs in the change. The Mac build creates the ICNS file directly from the JPEG. The Windows release workflow and `make winbuild` generate the executable resources. For a manual Windows build, run `make winres` before `go build`.
+
+On Linux, the game sets its window icon. For desktops that use a launcher icon, put the executable on your PATH as `s30` and install the desktop entry and icon with these commands.
+
+```sh
+install -Dm644 desktop/s30.png "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/s30.png"
+install -Dm644 desktop/s30.desktop "${XDG_DATA_HOME:-$HOME/.local/share}/applications/s30.desktop"
+```
 
 ## Project layout
 

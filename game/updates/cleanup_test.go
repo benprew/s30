@@ -3,6 +3,7 @@ package updates
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -38,13 +39,81 @@ func TestDesktopCleanupKeepsActiveUpdatesAndRecoveryFiles(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			cleanupDesktopUpdates(root)
+			cleanupDesktopUpdates(root, "game")
 			_, err := os.Stat(dir)
 			if os.IsNotExist(err) != tc.remove {
 				t.Fatalf("cleanup %s: %v, remove = %v", dir, err, tc.remove)
 			}
 		})
 	}
+}
+
+func TestDesktopCleanupRecoversStrandedStagingFile(t *testing.T) {
+	t.Run("removes stranded staging file created by updater", func(t *testing.T) {
+		root := t.TempDir()
+		dir := filepath.Join(root, ".s30-update-crashed")
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		staging := filepath.Join(dir, "staging")
+		if err := os.WriteFile(staging, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		next := filepath.Join(root, ".game.new")
+		if err := os.WriteFile(next, []byte("partial"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cleanupDesktopUpdates(root, "game")
+		if _, err := os.Stat(next); !os.IsNotExist(err) {
+			t.Fatalf("stranded staging file remains: %v", err)
+		}
+		if _, err := os.Stat(staging); !os.IsNotExist(err) {
+			t.Fatalf("staging marker remains: %v", err)
+		}
+	})
+
+	t.Run("preserves unrelated existing staging file", func(t *testing.T) {
+		root := t.TempDir()
+		next := filepath.Join(root, ".game.new")
+		if err := os.WriteFile(next, []byte("user file"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cleanupDesktopUpdates(root, "game")
+		data, err := os.ReadFile(next)
+		if err != nil || string(data) != "user file" {
+			t.Fatalf("unrelated file = %q, %v", data, err)
+		}
+	})
+
+	t.Run("does not remove non-regular staging symlink", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("symlinks require elevated permissions on Windows")
+		}
+		root := t.TempDir()
+		dir := filepath.Join(root, ".s30-update-crashed")
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "staging"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		victim := filepath.Join(root, "keep")
+		if err := os.WriteFile(victim, []byte("keep"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		next := filepath.Join(root, ".game.new")
+		if err := os.Symlink(victim, next); err != nil {
+			t.Fatal(err)
+		}
+		cleanupDesktopUpdates(root, "game")
+		if _, err := os.Lstat(next); err != nil {
+			t.Fatalf("symlink was removed: %v", err)
+		}
+		data, err := os.ReadFile(victim)
+		if err != nil || string(data) != "keep" {
+			t.Fatalf("symlink target = %q, %v", data, err)
+		}
+	})
 }
 
 func TestAndroidStartupCleansDownloadsInBackground(t *testing.T) {

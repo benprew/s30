@@ -49,9 +49,8 @@ func TestIOSPackageName(t *testing.T) {
 		},
 		"../../.github/workflows/release.yml": {
 			"uses: ./.github/workflows/ios.yml",
-			"needs: [build, android, ios]",
+			"needs: [build, mac, android, ios]",
 			"artifacts/s30_ios.ipa/s30_ios.ipa",
-			"artifacts/s30_ios.xcarchive.zip/s30_ios.xcarchive.zip",
 		},
 	}
 
