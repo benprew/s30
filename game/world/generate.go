@@ -60,6 +60,9 @@ func (l *Level) placeCities(validLocations []image.Point, citySprites [][]*ebite
 	placedCities := []image.Point{}
 	castleLocs := l.castleTileLocations()
 	dungeonLocs := l.dungeonTileLocations()
+	// Keep the city layout and world magic assignments stable when names change.
+	nameRNG := rand.New(rand.NewSource(l.GenerationSeed + 6))
+	cityNames := genUniqueCityNames(numCities, nameRNG)
 
 	// Shuffle valid locations for random placement
 	rng.Shuffle(len(validLocations), func(i, j int) {
@@ -116,7 +119,7 @@ func (l *Level) placeCities(validLocations []image.Point, citySprites [][]*ebite
 
 			city := &domain.City{
 				Tier:            tier,
-				Name:            genCityNameWithRNG(rng),
+				Name:            cityNames[len(placedCities)],
 				X:               loc.X,
 				Y:               loc.Y,
 				BackgroundImage: cityBgImage(int(tier)),
