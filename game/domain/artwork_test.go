@@ -66,9 +66,9 @@ func TestCardDataProvidesAlternateArtwork(t *testing.T) {
 		"leb-161-200-lightning-bolt.jpg": solidCardImage(color.RGBA{R: 255, A: 255}),
 		"m10-146-200-lightning-bolt.jpg": solidCardImage(color.RGBA{B: 255, A: 255}),
 	})
-	if loaded, err := loadCardImagesFromArchive(archive); err != nil || loaded != 2 {
-		t.Fatalf("load artwork archive: %d, %v", loaded, err)
-	}
+	indexTestArchive(t, archive)
+	fetchAndCacheArtwork(arts[0])
+	fetchAndCacheArtwork(arts[1])
 	got, _ := owned.CardImage(CardViewFull)
 	want, _ := printing.CardImage(CardViewFull)
 	if got != want {

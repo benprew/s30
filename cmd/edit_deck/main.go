@@ -81,8 +81,8 @@ func main() {
 		log.Fatal(err)
 	}
 
-	if _, err = domain.LoadEmbeddedCardImages(); err != nil {
-		log.Fatalf("Failed to load embedded card images: %v", err)
+	if _, err = domain.IndexEmbeddedCardImages(); err != nil {
+		log.Fatalf("Failed to index embedded card images: %v", err)
 	}
 
 	player, err := domain.NewPlayer("Deck Editor", nil, false, domain.DifficultyEasy, domain.ColorGreen)

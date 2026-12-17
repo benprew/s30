@@ -223,7 +223,7 @@ func main() {
 	showOpponentHand := flag.Bool("show-opponent-hand", false, "reveal the opponent's hand (debug)")
 	aiTestDeck := flag.Bool("ai-test-deck", false, "AI opponent plays xTestDeck() instead of its rogue deck")
 	duelLog := flag.Bool("duel-log", false, "enable verbose duel logging (skews allocation profiles)")
-	loadCardImages := flag.Bool("load-card-images", true, "load embedded card art before profiling")
+	loadCardImages := flag.Bool("load-card-images", true, "index embedded card art before profiling")
 	headless := flag.Bool("headless", false, "run without opening a visible window")
 	fast := flag.Bool("fast", false, "run up to 1000 updates per second for automated checks")
 	memoryReport := flag.String("memory-report", "", "write per-duel allocation and post-GC heap counters as JSON (forces GC between duels)")
@@ -237,11 +237,11 @@ func main() {
 
 	interactive.RevealOpponentHand = *showOpponentHand
 	if *loadCardImages {
-		loaded, err := domain.LoadEmbeddedCardImages()
+		loaded, err := domain.IndexEmbeddedCardImages()
 		if err != nil {
-			log.Fatalf("Failed to load embedded card images: %v", err)
+			log.Fatalf("Failed to index embedded card images: %v", err)
 		}
-		fmt.Printf("Loaded %d embedded card images\n", loaded)
+		fmt.Printf("Indexed %d embedded card images\n", loaded)
 	}
 
 	if *memprofile != "" || *allocprofile != "" {

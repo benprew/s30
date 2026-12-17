@@ -23,7 +23,7 @@ and card-image-cache counters every 600 frames and after every duel. Use
 `-memstatframes` to change the interval. `-profileframes` supplies a total-frame
 limit for shorter captures.
 
-Builds with the `embedded_card_images` tag load embedded card art by default
+Builds with the `embedded_card_images` tag index embedded card art by default
 to match normal game startup. Pass `-load-card-images=false` for an A/B run
 that isolates its memory cost. Other builds fetch artwork on demand.
 Linux without a display needs Xvfb even with `-headless`.

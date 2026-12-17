@@ -49,6 +49,7 @@ func makeCardZip(t *testing.T, files map[string][]byte) []byte {
 func TestReloadCardImagesFromDirAndZip(t *testing.T) {
 	t.Cleanup(func() {
 		assets.Reset()
+		_, _ = ReloadCardImages()
 		ClearCardImageCache()
 	})
 
@@ -77,8 +78,17 @@ func TestReloadCardImagesFromDirAndZip(t *testing.T) {
 	if loaded < 2 {
 		t.Fatalf("loaded = %d, want at least 2", loaded)
 	}
+	if n, _ := CardImageCacheStats(); n != 0 {
+		t.Fatalf("decoded %d images before first request", n)
+	}
+	fetchAndCacheArtwork(bolt.DefaultArtwork())
+	if n, _ := CardImageCacheStats(); !bolt.ImageLoaded() || n != 1 {
+		t.Fatalf("alias should load one printing, got %d", n)
+	}
+	ClearCardImageCache()
+	fetchAndCacheArtwork(bolt.DefaultArtwork())
 	if !bolt.ImageLoaded() {
-		t.Fatal("expected Lightning Bolt image to be loaded via sanitized name alias")
+		t.Fatal("lost loose image source after clear")
 	}
 	if bear.ImageLoaded() {
 		t.Fatal("expected Grizzly Bears image in mod art/cardimages.zip to decode lazily, not eagerly")
@@ -126,7 +136,7 @@ func TestReloadCardImagesModZipPrecedenceAndRemoval(t *testing.T) {
 	if art.ImageLoaded() {
 		t.Fatal("mod zip image was decoded eagerly during ReloadCardImages")
 	}
-	decoded, ok := defaultCardImageCache.active.Load().decodeIndexed(art.ID)
+	decoded, ok := defaultCardImageCache.active.Load().sources.decode(art.ID)
 	if !ok {
 		t.Fatal("mod zip image was not indexed")
 	}
@@ -143,7 +153,7 @@ func TestReloadCardImagesModZipPrecedenceAndRemoval(t *testing.T) {
 	if _, err := ReloadCardImages(); err != nil {
 		t.Fatalf("ReloadCardImages() vanilla: %v", err)
 	}
-	decoded, ok = defaultCardImageCache.active.Load().decodeIndexed(art.ID)
+	decoded, ok = defaultCardImageCache.active.Load().sources.decode(art.ID)
 	if !ok {
 		t.Fatal("embedded zip image was not restored after switching to vanilla")
 	}
@@ -213,5 +223,31 @@ func TestMissingOrInvalidBlankStillDisplaysCards(t *testing.T) {
 				t.Fatalf("bad placeholder for view %d: %v", view, err)
 			}
 		}
+	}
+}
+
+func TestLoosePrintingOverridesSlugAndArchive(t *testing.T) {
+	art := FindCardByName("Lightning Bolt").DefaultArtwork()
+	red := makeCardPNG(t, 245, 342, color.RGBA{R: 255, A: 255})
+	green := makeCardPNG(t, 245, 342, color.RGBA{G: 255, A: 255})
+	files := fstest.MapFS{
+		assets.PathCardImagesZip:                     {Data: makeCardZip(t, map[string][]byte{art.ID + ".png": red})},
+		assets.DirCardImages + "/lightning-bolt.png": {Data: red},
+		assets.DirCardImages + "/" + art.ID + ".png": {Data: green},
+	}
+	assets.SetActiveFS(files)
+	t.Cleanup(assets.Reset)
+	cache := NewCardImageCache()
+	if _, err := cache.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	g := cache.active.Load()
+	defer g.cancel()
+	decoded, ok := g.sources.decode(art.ID)
+	if !ok {
+		t.Fatal("missing source")
+	}
+	if r, g, _, _ := decoded.At(0, 0).RGBA(); r != 0 || g == 0 {
+		t.Fatal("expected the loose printing to override the name and archive")
 	}
 }

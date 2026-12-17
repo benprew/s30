@@ -247,15 +247,11 @@ func FindCardByName(name string) *Card {
 
 // FindCardBySanitizedName searches for a card matching the sanitized name slug.
 func FindCardBySanitizedName(nameish string) *Card {
-	return findCardBySanitizedNameIn(CARDS, nameish)
-}
-
-func findCardBySanitizedNameIn(cards []*Card, nameish string) *Card {
 	target := sanitizeFilename(nameish)
 	if target == "" {
 		return nil
 	}
-	for _, c := range cards {
+	for _, c := range CARDS {
 		if sanitizeFilename(c.CardName) == target {
 			return c
 		}

@@ -22,8 +22,15 @@ import (
 	"golang.org/x/image/draw"
 )
 
-func loadCardImagesFromArchive(data []byte) (int, error) {
-	return defaultCardImageCache.active.Load().loadArchive(data)
+func indexTestArchive(t *testing.T, data []byte) {
+	t.Helper()
+	g := defaultCardImageCache.newGeneration()
+	g.sources = make(cardImageIndex)
+	if err := g.sources.addArchive(data); err != nil {
+		t.Fatal(err)
+	}
+	defaultCardImageCache.replace(g)
+	t.Cleanup(func() { defaultCardImageCache.replace(defaultCardImageCache.newGeneration()) })
 }
 
 func fetchAndCacheArtwork(card Artwork) {
@@ -43,7 +50,7 @@ func (c *cardImageGeneration) setInFlightForTest(id string, active bool) {
 	}
 }
 
-func TestLoadCardImagesFromArchiveCachesEveryValidImage(t *testing.T) {
+func TestArchiveLoadsRequestedImages(t *testing.T) {
 	ClearCardImageCache()
 	t.Cleanup(ClearCardImageCache)
 
@@ -52,18 +59,12 @@ func TestLoadCardImagesFromArchiveCachesEveryValidImage(t *testing.T) {
 		"tst-2-200-second-card.jpeg": solidCardImage(color.RGBA{G: 0xff, A: 0xff}),
 	})
 
-	loaded, err := loadCardImagesFromArchive(archive)
-	if err != nil {
-		t.Fatalf("loadCardImagesFromArchive() error = %v", err)
-	}
-	if loaded != 2 {
-		t.Fatalf("loadCardImagesFromArchive() loaded = %d, want 2", loaded)
-	}
-	cards, _ := CardImageCacheStats()
-	if cards != 2 {
-		t.Fatalf("CardImageCacheStats() cards = %d, want 2", cards)
+	indexTestArchive(t, archive)
+	if count, _ := CardImageCacheStats(); count != 0 {
+		t.Fatal("archive decoded before first lookup")
 	}
 	for _, id := range []string{"tst-1-first-card", "tst-2-second-card"} {
+		fetchAndCacheArtwork(Artwork{ID: id})
 		cached, ok := defaultCardImageCache.Get(id)
 		if !ok {
 			t.Errorf("card image %q was not cached", id)

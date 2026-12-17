@@ -79,7 +79,7 @@ func Reload(opts ReloadOptions) error {
 	}
 
 	if opts.LoadCardImages {
-		if _, err := defaultCardImageCache.reload(cards); err != nil {
+		if _, err := defaultCardImageCache.installSources(cards, true); err != nil {
 			return fmt.Errorf("reload card images: %w", err)
 		}
 	}

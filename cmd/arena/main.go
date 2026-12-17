@@ -83,8 +83,8 @@ func main() {
 	if *duelLog {
 		logging.Enable(logging.Duel)
 	}
-	if _, err := domain.LoadEmbeddedCardImages(); err != nil {
-		log.Fatalf("Failed to load embedded card images: %v", err)
+	if _, err := domain.IndexEmbeddedCardImages(); err != nil {
+		log.Fatalf("Failed to index embedded card images: %v", err)
 	}
 	player, err := domain.NewPlayer("Arena Test", nil, false, domain.DifficultyEasy, domain.ColorGreen)
 	if err != nil {
