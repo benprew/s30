@@ -3,7 +3,7 @@ package domain
 import (
 	"archive/zip"
 	"bytes"
-	"context"
+
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -23,15 +23,15 @@ import (
 )
 
 func loadCardImagesFromArchive(data []byte) (int, error) {
-	return defaultCardImageCache.loadArchive(data)
+	return defaultCardImageCache.active.Load().loadArchive(data)
 }
 
 func fetchAndCacheArtwork(card Artwork) {
-	defaultCardImageCache.fetchAndCache(defaultCardImageCache.currentSession(), context.Background(), card)
+	defaultCardImageCache.active.Load().fetchAndCache(card)
 	UpdateCardImages()
 }
 
-func (c *CardImageCache) setInFlightForTest(id string, active bool) {
+func (c *cardImageGeneration) setInFlightForTest(id string, active bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if active {
@@ -242,17 +242,11 @@ func jpegHTTPResponse(t *testing.T, fill color.Color) *http.Response {
 
 func withCacheTransport(t *testing.T, cache *CardImageCache, fn roundTripFunc) {
 	t.Helper()
-	cache.mu.Lock()
-	prev := cache.client
+	prev := cache.client.Load()
 	clone := *prev
 	clone.Transport = fn
-	cache.client = &clone
-	cache.mu.Unlock()
-	t.Cleanup(func() {
-		cache.mu.Lock()
-		cache.client = prev
-		cache.mu.Unlock()
-	})
+	cache.client.Store(&clone)
+	t.Cleanup(func() { cache.client.Store(prev) })
 }
 
 func withCardImageTransport(t *testing.T, fn roundTripFunc) {

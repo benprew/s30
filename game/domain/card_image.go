@@ -30,7 +30,7 @@ type retainedView struct {
 	image *ebiten.Image
 }
 
-func (c *CardImageCache) retainVariant(slot *cardImageView, img *ebiten.Image) {
+func (c *cardImageGeneration) retainVariant(slot *cardImageView, img *ebiten.Image) {
 	if slot.element != nil {
 		c.variants.MoveToFront(slot.element)
 		return
@@ -56,7 +56,7 @@ func (card *Card) CardImage(view CardView) (*ebiten.Image, error) {
 	return card.DefaultArtwork().CardImage(view)
 }
 
-func (c *CardImageCache) view(art Artwork, view CardView) (*ebiten.Image, error) {
+func (c *cardImageGeneration) view(art Artwork, view CardView) (*ebiten.Image, error) {
 	if view < 0 || int(view) >= len(cardViewSizes) {
 		return nil, fmt.Errorf("unknown card view: %d", view)
 	}
@@ -91,7 +91,7 @@ func drawCardView(dst, src *ebiten.Image, view CardView) {
 	dst.DrawImage(src, opts)
 }
 
-func (c *CardImageCache) publish(entry *artworkEntry, img *image.RGBA) {
+func (c *cardImageGeneration) publish(entry *artworkEntry, img *image.RGBA) {
 	full := entry.views[CardViewFull].live.Value()
 	if full == nil {
 		full = ebiten.NewImageFromImage(img)

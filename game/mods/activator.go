@@ -76,6 +76,7 @@ func Activate(mod *Mod, opts ActivateOptions) error {
 	assets.SetActiveFS(layered)
 
 	reloadOpts := domain.ReloadOptions{
+		LoadCardImages:    !opts.SkipCardImages,
 		Cards:             mod.Manifest.ToDomainCardFilters(),
 		ValidateRogueCard: DefaultCardValidator,
 	}
@@ -104,11 +105,6 @@ func Activate(mod *Mod, opts ActivateOptions) error {
 	activeCloser = closer
 
 	clearRuntimeCaches(opts)
-	if !opts.SkipCardImages {
-		if _, err := domain.ReloadCardImages(); err != nil {
-			return fmt.Errorf("reload card images for mod %q: %w", mod.Manifest.ID, err)
-		}
-	}
 	return nil
 }
 
@@ -126,7 +122,7 @@ func ActivateVanilla(opts ActivateOptions) error {
 		return fmt.Errorf("reload vanilla fonts: %w", err)
 	}
 
-	if err := domain.Reload(domain.ReloadOptions{}); err != nil {
+	if err := domain.Reload(domain.ReloadOptions{LoadCardImages: !opts.SkipCardImages}); err != nil {
 		assets.SetActiveFS(prevFS)
 		_ = fonts.Reload()
 		return fmt.Errorf("reload vanilla data: %w", err)
@@ -137,11 +133,6 @@ func ActivateVanilla(opts ActivateOptions) error {
 	activeCloser = nil
 
 	clearRuntimeCaches(opts)
-	if !opts.SkipCardImages {
-		if _, err := domain.ReloadCardImages(); err != nil {
-			return fmt.Errorf("reload vanilla card images: %w", err)
-		}
-	}
 	return nil
 }
 

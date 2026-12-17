@@ -126,7 +126,7 @@ func TestReloadCardImagesModZipPrecedenceAndRemoval(t *testing.T) {
 	if art.ImageLoaded() {
 		t.Fatal("mod zip image was decoded eagerly during ReloadCardImages")
 	}
-	decoded, ok := defaultCardImageCache.decodeIndexed(art.ID)
+	decoded, ok := defaultCardImageCache.active.Load().decodeIndexed(art.ID)
 	if !ok {
 		t.Fatal("mod zip image was not indexed")
 	}
@@ -143,7 +143,7 @@ func TestReloadCardImagesModZipPrecedenceAndRemoval(t *testing.T) {
 	if _, err := ReloadCardImages(); err != nil {
 		t.Fatalf("ReloadCardImages() vanilla: %v", err)
 	}
-	decoded, ok = defaultCardImageCache.decodeIndexed(art.ID)
+	decoded, ok = defaultCardImageCache.active.Load().decodeIndexed(art.ID)
 	if !ok {
 		t.Fatal("embedded zip image was not restored after switching to vanilla")
 	}
@@ -182,18 +182,18 @@ func TestCardImageCacheSessionDropsStaleStore(t *testing.T) {
 	t.Cleanup(ClearCardImageCache)
 	ClearCardImageCache()
 
-	staleSession := defaultCardImageCache.currentSession()
+	staleSession := defaultCardImageCache.active.Load()
 	ClearCardImageCache()
 
 	img := image.NewRGBA(image.Rect(0, 0, CardFullWidth, CardFullHeight))
-	defaultCardImageCache.cacheForSession(staleSession, "stale-card-id", img)
+	staleSession.cache("stale-card-id", img)
 
 	if _, ok := defaultCardImageCache.Get("stale-card-id"); ok {
 		t.Fatal("stale session image must not be stored after cache clear")
 	}
 
-	curSession := defaultCardImageCache.currentSession()
-	defaultCardImageCache.cacheForSession(curSession, "fresh-card-id", img)
+	curSession := defaultCardImageCache.active.Load()
+	curSession.cache("fresh-card-id", img)
 	UpdateCardImages()
 	if _, ok := defaultCardImageCache.Get("fresh-card-id"); !ok {
 		t.Fatal("current session image should be stored")

@@ -35,13 +35,13 @@ func (c *Card) DefaultArtwork() Artwork {
 
 // ImageLoaded reports whether the printing's artwork fetch is resolved.
 func (a Artwork) ImageLoaded() bool {
-	_, resolved := defaultCardImageCache.lookup(a.ID)
+	_, resolved := defaultCardImageCache.active.Load().lookup(a.ID)
 	return resolved
 }
 
 // CardImage returns the shared image for this printing and view.
 func (a Artwork) CardImage(view CardView) (*ebiten.Image, error) {
-	return defaultCardImageCache.view(a, view)
+	return defaultCardImageCache.active.Load().view(a, view)
 }
 
 // ArtworkJSON describes one printing without adding another rules definition.

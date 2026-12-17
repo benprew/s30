@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "image/jpeg"
@@ -63,56 +64,58 @@ type decodedArtwork struct {
 	id  string
 	img *image.RGBA
 }
-type cardImageFetchSession struct {
-	completed     chan decodedArtwork
-	ctx           context.Context
-	cancel        context.CancelFunc
-	queue         list.List
-	activeWorkers int
-}
 
-func (s *cardImageFetchSession) context() context.Context {
-	if s.ctx == nil {
-		s.ctx, s.cancel = context.WithCancel(context.Background())
-	}
-	return s.ctx
-}
-
-// CardImageCache stores decoded card artwork and fetches missing images through one shared worker queue.
+// CardImageCache keeps workers and their results in the same generation.
 type CardImageCache struct {
-	mu          sync.RWMutex
-	session     *cardImageFetchSession
-	entries     map[string]*artworkEntry
-	embeddedZip cardImageArchiveIndex
-	modZip      cardImageArchiveIndex
-	client      *http.Client
-	maxWorkers  int
-
-	variants   list.List
-	retries    map[string]Artwork
-	blankImage *ebiten.Image
+	active atomic.Pointer[cardImageGeneration]
+	client atomic.Pointer[http.Client]
 }
 
-// NewCardImageCache creates an empty card image cache with bounded background workers.
+type cardImageGeneration struct {
+	mu                  sync.RWMutex
+	completed           chan decodedArtwork
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	queue               list.List
+	activeWorkers       int
+	entries             map[string]*artworkEntry
+	embeddedZip, modZip cardImageArchiveIndex
+	client              *atomic.Pointer[http.Client]
+	variants            list.List
+	retries             map[string]Artwork
+	blankImage          *ebiten.Image
+}
+
+// NewCardImageCache creates an empty cache with bounded background workers.
 func NewCardImageCache() *CardImageCache {
-	return &CardImageCache{
-		session:    &cardImageFetchSession{completed: make(chan decodedArtwork, cardImageMaxWorkers*2)},
-		entries:    make(map[string]*artworkEntry),
-		client:     &http.Client{Timeout: cardImageHTTPTimeout},
-		maxWorkers: cardImageMaxWorkers,
-		retries:    make(map[string]Artwork),
+	c := &CardImageCache{}
+	c.client.Store(&http.Client{Timeout: cardImageHTTPTimeout})
+	c.active.Store(c.newGeneration())
+	return c
+}
+
+func (c *CardImageCache) newGeneration() *cardImageGeneration {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &cardImageGeneration{
+		ctx: ctx, cancel: cancel, client: &c.client,
+		completed: make(chan decodedArtwork, cardImageMaxWorkers*2),
+		entries:   make(map[string]*artworkEntry), retries: make(map[string]Artwork),
 	}
+}
+
+func (c *CardImageCache) replace(next *cardImageGeneration) {
+	c.active.Swap(next).cancel()
 }
 
 var defaultCardImageCache = NewCardImageCache()
 
 // Get returns the cached full-size card image for id if present.
 func (c *CardImageCache) Get(id string) (*ebiten.Image, bool) {
-	img, _ := c.lookup(id)
+	img, _ := c.active.Load().lookup(id)
 	return img, img != nil
 }
 
-func (c *CardImageCache) lookup(id string) (img *ebiten.Image, resolved bool) {
+func (c *cardImageGeneration) lookup(id string) (img *ebiten.Image, resolved bool) {
 	c.mu.RLock()
 	entry := c.entries[id]
 	if entry != nil {
@@ -129,7 +132,9 @@ func (c *CardImageCache) lookup(id string) (img *ebiten.Image, resolved bool) {
 }
 
 // Stats counts cached artwork images and generated placeholders.
-func (c *CardImageCache) Stats() (cards, labeledPlaceholders int) {
+func (c *CardImageCache) Stats() (cards, labeledPlaceholders int) { return c.active.Load().stats() }
+
+func (c *cardImageGeneration) stats() (cards, labeledPlaceholders int) {
 	c.mu.RLock()
 	for _, entry := range c.entries {
 		if entry.state == artworkReady {
@@ -149,7 +154,9 @@ func prepareArtwork(src image.Image) *image.RGBA {
 }
 
 // Cache stores a decoded image under its artwork ID.
-func (c *CardImageCache) Cache(id string, img image.Image) {
+func (c *CardImageCache) Cache(id string, img image.Image) { c.active.Load().cache(id, img) }
+
+func (c *cardImageGeneration) cache(id string, img image.Image) {
 	ebitenImg := prepareArtwork(img)
 	c.mu.Lock()
 	c.setReadyLocked(id, ebitenImg, true)
@@ -158,92 +165,70 @@ func (c *CardImageCache) Cache(id string, img image.Image) {
 
 // Enqueue schedules artwork fetches at the back of the shared queue.
 func (c *CardImageCache) Enqueue(arts ...Artwork) {
-	c.enqueue(false, arts)
+	c.active.Load().enqueue(false, arts)
 }
 
 // EnqueuePriority schedules artwork fetches at the front of the shared queue.
 func (c *CardImageCache) EnqueuePriority(arts ...Artwork) {
-	c.enqueue(true, arts)
+	c.active.Load().enqueue(true, arts)
 }
 
-// Clear removes all cached images and cancels active and queued fetches.
+// Clear cancels pending work and keeps the current archive indexes.
 func (c *CardImageCache) Clear() {
-	c.mu.Lock()
-	old := c.session
-	c.session = &cardImageFetchSession{completed: make(chan decodedArtwork, cardImageMaxWorkers*2)}
-	clear(c.entries)
-	clear(c.retries)
-	c.variants.Init()
-	c.blankImage = nil
-	old.queue.Init()
-	cancel := old.cancel
-	c.mu.Unlock()
-
-	if cancel != nil {
-		cancel()
-	}
-
+	old := c.active.Load()
+	next := c.newGeneration()
+	next.embeddedZip, next.modZip = old.embeddedZip, old.modZip
+	c.replace(next)
 }
 
-// IndexEmbeddedArchive prepares the embedded archive so the game can read each image when necessary.
+func embeddedArchive() (cardImageArchiveIndex, error) {
+	if len(assets.CardImagesZip) == 0 || assets.IsBasePathHidden(assets.PathCardImagesZip) {
+		return nil, nil
+	}
+	return indexCardImageArchive(assets.CardImagesZip)
+}
+
+// IndexEmbeddedArchive prepares the embedded archive for on-demand loading.
 func (c *CardImageCache) IndexEmbeddedArchive() (int, error) {
-	if len(assets.CardImagesZip) == 0 {
-		c.mu.Lock()
-		c.embeddedZip = nil
-		c.mu.Unlock()
-		return 0, nil
-	}
-	index, err := indexCardImageArchive(assets.CardImagesZip)
+	index, err := embeddedArchive()
 	if err != nil {
-		return 0, fmt.Errorf("open embedded card image archive: %w", err)
+		return 0, err
 	}
-	c.mu.Lock()
-	c.embeddedZip = index
-	c.mu.Unlock()
+	next := c.newGeneration()
+	next.embeddedZip = index
+	c.replace(next)
 	return len(index), nil
 }
 
-// Reload clears the cache, indexes local artwork archives, and loads loose artwork from the active mod.
-func (c *CardImageCache) Reload() (int, error) {
-	c.Clear()
-	c.mu.Lock()
-	c.modZip = nil
-	c.mu.Unlock()
+// Reload publishes the new artwork only if all sources are valid.
+func (c *CardImageCache) Reload() (int, error) { return c.reload(CARDS) }
 
-	total := 0
-	if assets.IsBasePathHidden(assets.PathCardImagesZip) {
-		c.mu.Lock()
-		c.embeddedZip = nil
-		c.mu.Unlock()
-	} else {
-		embeddedCount, err := c.IndexEmbeddedArchive()
-		if err != nil {
-			return total, err
-		}
-		total += embeddedCount
-	}
-
-	if data, readErr := assets.ReadFile(assets.PathCardImagesZip); readErr == nil {
-		index, zipErr := indexCardImageArchive(data)
-		if zipErr != nil {
-			return total, fmt.Errorf("load mod card image archive: %w", zipErr)
-		}
-		c.mu.Lock()
-		c.modZip = index
-		c.mu.Unlock()
-		total += len(index)
-	} else if !errors.Is(readErr, fs.ErrNotExist) {
-		return total, fmt.Errorf("read %s: %w", assets.PathCardImagesZip, readErr)
-	}
-
-	dirLoaded, err := c.loadDir(assets.FS(), assets.DirCardImages)
+func (c *CardImageCache) reload(cards []*Card) (int, error) {
+	embedded, err := embeddedArchive()
 	if err != nil {
-		return total, err
+		return 0, fmt.Errorf("open embedded card image archive: %w", err)
 	}
-	return total + dirLoaded, nil
+	var mod cardImageArchiveIndex
+	if data, readErr := assets.ReadFile(assets.PathCardImagesZip); readErr == nil {
+		mod, err = indexCardImageArchive(data)
+		if err != nil {
+			return 0, fmt.Errorf("load mod card image archive: %w", err)
+		}
+	} else if !errors.Is(readErr, fs.ErrNotExist) {
+		return 0, fmt.Errorf("read %s: %w", assets.PathCardImagesZip, readErr)
+	}
+	next := c.newGeneration()
+	next.embeddedZip, next.modZip = embedded, mod
+	count, err := next.loadDir(assets.FS(), assets.DirCardImages, cards)
+	if err != nil {
+		next.cancel()
+		return 0, err
+	}
+	c.replace(next)
+	return count + len(embedded) + len(mod), nil
 }
 
-func (c *CardImageCache) enqueue(priority bool, arts []Artwork) {
+func (c *cardImageGeneration) enqueue(priority bool, arts []Artwork) {
 	if len(arts) == 0 {
 		return
 	}
@@ -252,9 +237,9 @@ func (c *CardImageCache) enqueue(priority bool, arts []Artwork) {
 	c.enqueueLocked(priority, arts)
 }
 
-func (c *CardImageCache) enqueueLocked(priority bool, arts []Artwork) {
+func (c *cardImageGeneration) enqueueLocked(priority bool, arts []Artwork) {
 	now := time.Now()
-	session := c.session
+
 	for _, art := range arts {
 		entry := c.entries[art.ID]
 		if entry != nil {
@@ -263,7 +248,7 @@ func (c *CardImageCache) enqueueLocked(priority bool, arts []Artwork) {
 				continue
 			case artworkQueued:
 				if priority && entry.queueElem != nil {
-					session.queue.MoveToFront(entry.queueElem)
+					c.queue.MoveToFront(entry.queueElem)
 				}
 				continue
 			case artworkFailed:
@@ -279,74 +264,42 @@ func (c *CardImageCache) enqueueLocked(priority bool, arts []Artwork) {
 		entry.state = artworkQueued
 		entry.art = art
 		if priority {
-			entry.queueElem = session.queue.PushFront(entry)
+			entry.queueElem = c.queue.PushFront(entry)
 		} else {
-			entry.queueElem = session.queue.PushBack(entry)
+			entry.queueElem = c.queue.PushBack(entry)
 		}
 	}
-	spawn := min(session.queue.Len(), c.maxWorkers-session.activeWorkers)
-	var ctx context.Context
-	if spawn > 0 {
-		session.activeWorkers += spawn
-		ctx = session.context()
-	}
-
+	spawn := min(c.queue.Len(), cardImageMaxWorkers-c.activeWorkers)
+	c.activeWorkers += spawn
 	for range spawn {
-		go c.runWorker(session, ctx)
+		go c.runWorker()
 	}
 }
 
-func (c *CardImageCache) runWorker(session *cardImageFetchSession, ctx context.Context) {
+func (c *cardImageGeneration) runWorker() {
 	for {
 		c.mu.Lock()
-		if c.session != session || session.queue.Len() == 0 {
-			session.activeWorkers--
+		if c.ctx.Err() != nil || c.queue.Len() == 0 {
+			c.activeWorkers--
 			c.mu.Unlock()
 			return
 		}
-		front := session.queue.Front()
-		entry := session.queue.Remove(front).(*artworkEntry)
+		front := c.queue.Front()
+		entry := c.queue.Remove(front).(*artworkEntry)
 		entry.queueElem = nil
 		entry.state = artworkFetching
 		art := entry.art
 		c.mu.Unlock()
 
-		c.fetchAndCache(session, ctx, art)
+		c.fetchAndCache(art)
 	}
 }
 
-func (c *CardImageCache) currentSession() *cardImageFetchSession {
-	c.mu.RLock()
-	session := c.session
-	c.mu.RUnlock()
-	return session
-}
-
-func (c *CardImageCache) isCurrentSession(session *cardImageFetchSession) bool {
-	c.mu.RLock()
-	current := c.session == session
-	c.mu.RUnlock()
-	return current
-}
-
-func (c *CardImageCache) httpClient() *http.Client {
-	c.mu.RLock()
-	client := c.client
-	c.mu.RUnlock()
-	return client
-}
-
-func (c *CardImageCache) cacheForSession(session *cardImageFetchSession, id string, img image.Image) {
-	if !c.isCurrentSession(session) {
-		return
-	}
-	c.mu.Lock()
-	ctx := session.context()
-	c.mu.Unlock()
+func (c *cardImageGeneration) deliver(id string, img image.Image) {
 	result := decodedArtwork{id, prepareArtwork(img)}
 	select {
-	case session.completed <- result:
-	case <-ctx.Done():
+	case c.completed <- result:
+	case <-c.ctx.Done():
 	}
 }
 
@@ -354,11 +307,13 @@ func (c *CardImageCache) cacheForSession(session *cardImageFetchSession, id stri
 func UpdateCardImages() { defaultCardImageCache.Update() }
 
 // Update refreshes live images and retries failed requests while a screen holds a view.
-func (c *CardImageCache) Update() {
+func (c *CardImageCache) Update() { c.active.Load().update() }
+
+func (c *cardImageGeneration) update() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for range len(c.session.completed) {
-		result := <-c.session.completed
+	for range len(c.completed) {
+		result := <-c.completed
 		c.setReadyLocked(result.id, result.img, false)
 	}
 	now := time.Now()
@@ -374,7 +329,7 @@ func (c *CardImageCache) Update() {
 	}
 }
 
-func (c *CardImageCache) setReadyLocked(id string, img *image.RGBA, overwrite bool) {
+func (c *cardImageGeneration) setReadyLocked(id string, img *image.RGBA, overwrite bool) {
 	entry := c.entries[id]
 	if entry == nil {
 		entry = &artworkEntry{}
@@ -384,7 +339,7 @@ func (c *CardImageCache) setReadyLocked(id string, img *image.RGBA, overwrite bo
 		return
 	}
 	if entry.queueElem != nil {
-		c.session.queue.Remove(entry.queueElem)
+		c.queue.Remove(entry.queueElem)
 		entry.queueElem = nil
 	}
 	delete(c.retries, id)
@@ -395,12 +350,10 @@ func (c *CardImageCache) setReadyLocked(id string, img *image.RGBA, overwrite bo
 	c.publish(entry, img)
 }
 
-func (c *CardImageCache) markUnavailableForSession(session *cardImageFetchSession, id string) {
+func (c *cardImageGeneration) markUnavailable(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.session != session {
-		return
-	}
+
 	entry := c.entries[id]
 	if entry != nil && entry.state == artworkReady {
 		return
@@ -410,7 +363,7 @@ func (c *CardImageCache) markUnavailableForSession(session *cardImageFetchSessio
 		c.entries[id] = entry
 	}
 	if entry.queueElem != nil {
-		session.queue.Remove(entry.queueElem)
+		c.queue.Remove(entry.queueElem)
 		entry.queueElem = nil
 	}
 	entry.state = artworkUnavailable
@@ -419,12 +372,10 @@ func (c *CardImageCache) markUnavailableForSession(session *cardImageFetchSessio
 	entry.nextRetry = time.Time{}
 }
 
-func (c *CardImageCache) recordTransientFailure(session *cardImageFetchSession, id string) {
+func (c *cardImageGeneration) recordTransientFailure(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.session != session {
-		return
-	}
+
 	entry := c.entries[id]
 	if entry != nil && entry.state == artworkReady {
 		return
@@ -434,7 +385,7 @@ func (c *CardImageCache) recordTransientFailure(session *cardImageFetchSession, 
 		c.entries[id] = entry
 	}
 	if entry.queueElem != nil {
-		session.queue.Remove(entry.queueElem)
+		c.queue.Remove(entry.queueElem)
 		entry.queueElem = nil
 	}
 	entry.state = artworkFailed
@@ -446,7 +397,7 @@ func (c *CardImageCache) recordTransientFailure(session *cardImageFetchSession, 
 	entry.nextRetry = time.Now().Add(delay)
 }
 
-func (c *CardImageCache) decodeIndexed(id string) (image.Image, bool) {
+func (c *cardImageGeneration) decodeIndexed(id string) (image.Image, bool) {
 	c.mu.RLock()
 	modFile := c.modZip[id]
 	embeddedFile := c.embeddedZip[id]
@@ -465,13 +416,14 @@ func (c *CardImageCache) decodeIndexed(id string) (image.Image, bool) {
 	return nil, false
 }
 
-func (c *CardImageCache) fetchAndCache(session *cardImageFetchSession, ctx context.Context, card Artwork) {
-	if ctx.Err() != nil || !c.isCurrentSession(session) {
+func (c *cardImageGeneration) fetchAndCache(card Artwork) {
+	ctx := c.ctx
+	if ctx.Err() != nil {
 		return
 	}
 	id := card.ID
 	if img, ok := c.decodeIndexed(id); ok {
-		c.cacheForSession(session, id, img)
+		c.deliver(id, img)
 		return
 	}
 	url := card.BorderCropURL
@@ -480,26 +432,26 @@ func (c *CardImageCache) fetchAndCache(session *cardImageFetchSession, ctx conte
 	}
 	if url == "" {
 		fmt.Printf("WARN: No image URL for card: %s\n", card.CardName)
-		c.markUnavailableForSession(session, id)
+		c.markUnavailable(id)
 		return
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		fmt.Printf("WARN: Failed to create card image request for %s: %v\n", card.CardName, err)
-		c.markUnavailableForSession(session, id)
+		c.markUnavailable(id)
 		return
 	}
 	req.Header.Set("User-Agent", cardImageUserAgent)
 	req.Header.Set("Accept", "image/*")
 
-	resp, err := c.httpClient().Do(req)
+	resp, err := c.client.Load().Do(req)
 	if err != nil {
-		if ctx.Err() != nil || !c.isCurrentSession(session) {
+		if ctx.Err() != nil {
 			return
 		}
 		fmt.Printf("WARN: Failed to fetch card image for %s: %v\n", card.CardName, err)
-		c.recordTransientFailure(session, id)
+		c.recordTransientFailure(id)
 		return
 	}
 	defer resp.Body.Close()
@@ -507,27 +459,27 @@ func (c *CardImageCache) fetchAndCache(session *cardImageFetchSession, ctx conte
 	if resp.StatusCode != http.StatusOK {
 		fmt.Printf("WARN: HTTP %d fetching card image for %s\n", resp.StatusCode, card.CardName)
 		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
-			c.markUnavailableForSession(session, id)
+			c.markUnavailable(id)
 			return
 		}
-		c.recordTransientFailure(session, id)
+		c.recordTransientFailure(id)
 		return
 	}
 
 	img, _, err := image.Decode(resp.Body)
 	if err != nil {
-		if ctx.Err() != nil || !c.isCurrentSession(session) {
+		if ctx.Err() != nil {
 			return
 		}
 		fmt.Printf("WARN: Failed to decode card image for %s: %v\n", card.CardName, err)
-		c.recordTransientFailure(session, id)
+		c.recordTransientFailure(id)
 		return
 	}
 
-	c.cacheForSession(session, id, img)
+	c.deliver(id, img)
 }
 
-func (c *CardImageCache) blankLocked() *ebiten.Image {
+func (c *cardImageGeneration) blankLocked() *ebiten.Image {
 	if c.blankImage != nil {
 		return c.blankImage
 	}
@@ -543,7 +495,7 @@ func (c *CardImageCache) blankLocked() *ebiten.Image {
 	return c.blankImage
 }
 
-func (c *CardImageCache) drawPlaceholder(img *ebiten.Image, name string, view CardView) {
+func (c *cardImageGeneration) drawPlaceholder(img *ebiten.Image, name string, view CardView) {
 	drawCardView(img, c.blankLocked(), view)
 	bounds := img.Bounds()
 	face := &text.GoTextFace{Source: fonts.MtgFont, Size: 14}
@@ -559,7 +511,7 @@ func (c *CardImageCache) drawPlaceholder(img *ebiten.Image, name string, view Ca
 
 }
 
-func (c *CardImageCache) loadArchive(data []byte) (int, error) {
+func (c *cardImageGeneration) loadArchive(data []byte) (int, error) {
 	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return 0, fmt.Errorf("open embedded card image archive: %w", err)
@@ -576,13 +528,13 @@ func (c *CardImageCache) loadArchive(data []byte) (int, error) {
 			fmt.Printf("WARN: %v\n", err)
 			continue
 		}
-		c.Cache(id, img)
+		c.cache(id, img)
 		loaded++
 	}
 	return loaded, nil
 }
 
-func (c *CardImageCache) loadDir(fsys fs.FS, dir string) (int, error) {
+func (c *cardImageGeneration) loadDir(fsys fs.FS, dir string, cards []*Card) (int, error) {
 	entries, err := fs.ReadDir(fsys, dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -608,11 +560,11 @@ func (c *CardImageCache) loadDir(fsys fs.FS, dir string) (int, error) {
 		if err != nil {
 			return loaded, fmt.Errorf("decode card image %s: %w", entry.Name(), err)
 		}
-		c.Cache(id, img)
-		if card := FindCardBySanitizedName(id); card != nil {
+		c.cache(id, img)
+		if card := findCardBySanitizedNameIn(cards, id); card != nil {
 			defaultID := card.DefaultArtwork().ID
 			if defaultID != "" && defaultID != id {
-				c.Cache(defaultID, img)
+				c.cache(defaultID, img)
 			}
 		}
 		loaded++
@@ -645,7 +597,7 @@ func LoadEmbeddedCardImages() (int, error) {
 	if len(assets.CardImagesZip) == 0 {
 		return 0, nil
 	}
-	return defaultCardImageCache.loadArchive(assets.CardImagesZip)
+	return defaultCardImageCache.active.Load().loadArchive(assets.CardImagesZip)
 }
 
 // ReloadCardImages clears the cache, indexes local artwork archives, and loads loose artwork from the active mod.

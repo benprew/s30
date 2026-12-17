@@ -14,6 +14,7 @@ import (
 // ReloadOptions configures transactional domain reloading from the active asset
 // filesystem.
 type ReloadOptions struct {
+	LoadCardImages    bool
 	Cards             CardFilterOptions
 	ValidateCard      func(name string) error
 	ValidateRogueCard func(name string) error
@@ -77,6 +78,11 @@ func Reload(opts ReloadOptions) error {
 		}
 	}
 
+	if opts.LoadCardImages {
+		if _, err := defaultCardImageCache.reload(cards); err != nil {
+			return fmt.Errorf("reload card images: %w", err)
+		}
+	}
 	cardNameToTier = nameToTier
 	CARDS = cards
 	CardsByTier = cardsByTier

@@ -11,8 +11,8 @@ func TestCardImageSharesVariantsAndRefreshesArt(t *testing.T) {
 	ClearCardImageCache()
 	t.Cleanup(ClearCardImageCache)
 	card := &Card{CardName: "Test", Artworks: []Artwork{{ID: "variant-test", CardName: "Test"}}}
-	defaultCardImageCache.setInFlightForTest(card.DefaultArtwork().ID, true)
-	t.Cleanup(func() { defaultCardImageCache.setInFlightForTest(card.DefaultArtwork().ID, false) })
+	defaultCardImageCache.active.Load().setInFlightForTest(card.DefaultArtwork().ID, true)
+	t.Cleanup(func() { defaultCardImageCache.active.Load().setInFlightForTest(card.DefaultArtwork().ID, false) })
 	placeholder, err := card.CardImage(CardViewArtMini)
 	if err != nil {
 		t.Fatal(err)
@@ -68,8 +68,8 @@ func TestCardImageSeparatesPrintings(t *testing.T) {
 }
 
 func TestCardImageVariantCacheLimit(t *testing.T) {
-	c := NewCardImageCache()
-	defer c.Clear()
+	c := NewCardImageCache().active.Load()
+	defer c.cancel()
 	var slots [cardImageVariantLimit + 1]cardImageView
 	for i := range cardImageVariantLimit {
 		c.retainVariant(&slots[i], ebiten.NewImage(1, 1))

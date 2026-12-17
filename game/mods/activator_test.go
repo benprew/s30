@@ -1,6 +1,7 @@
 package mods
 
 import (
+	"image"
 	"io"
 	"io/fs"
 	"strings"
@@ -134,10 +135,10 @@ version = "1.0.0"
 [overlay]
 replace_dirs = ["configs/rogues"]
 `, map[string]string{
-		assets.PathCardsPlainJSON:         plainCardsJSON,
-		"configs/rogues/test_boss.toml":   customRogue,
-		assets.PathWorldTOML:              customWorld,
-		assets.PathAdvblocksTXT:           "STARTBLOCK\nShould Not Persist\nENDBLOCK\n",
+		assets.PathCardsPlainJSON:       plainCardsJSON,
+		"configs/rogues/test_boss.toml": customRogue,
+		assets.PathWorldTOML:            customWorld,
+		assets.PathAdvblocksTXT:         "STARTBLOCK\nShould Not Persist\nENDBLOCK\n",
 	})
 
 	origWorld := domain.WorldCfg.WorldName
@@ -154,5 +155,29 @@ replace_dirs = ["configs/rogues"]
 	lore, _ := assets.ReadFile(assets.PathAdvblocksTXT)
 	if strings.Contains(string(lore), "Should Not Persist") {
 		t.Fatal("assets.FS() was not rolled back after failed activation")
+	}
+}
+
+func TestArtworkFailureKeepsActiveModAndImages(t *testing.T) {
+	resetModsAfterTest(t)
+	defer domain.ClearCardImageCache()
+	good := makeMemoryMod(t, "id='good'\nname='Good'\nversion='1'", nil)
+	if err := Activate(good, ActivateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	card := domain.FindCardByName("Lightning Bolt")
+	domain.CacheCardImage(card.DefaultArtwork().ID, image.NewRGBA(image.Rect(0, 0, 245, 342)))
+	before, _ := card.CardImage(domain.CardViewFull)
+	for _, file := range []string{assets.PathCardImagesZip, assets.DirCardImages + "/bad.png"} {
+		bad := makeMemoryMod(t, "id='bad'\nname='Bad'\nversion='1'", map[string]string{file: "invalid"})
+		if err := Activate(bad, ActivateOptions{}); err == nil {
+			t.Fatalf("accepted %s", file)
+		}
+		if Active() != good || domain.FindCardByName("Lightning Bolt") != card || !card.ImageLoaded() {
+			t.Fatalf("failed %s replaced active state", file)
+		}
+		if after, _ := card.CardImage(domain.CardViewFull); after != before {
+			t.Fatal("changed cached art")
+		}
 	}
 }
