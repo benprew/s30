@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"container/list"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -33,30 +34,30 @@ const (
 	cardImageUserAgent   = "Shandalar30/card-image-fetcher"
 )
 
-type artworkState uint8
-
-const (
-	artworkQueued artworkState = iota + 1
-	artworkFetching
-	artworkFailed
-	artworkUnavailable
-	artworkReady
-)
-
 type artworkEntry struct {
-	views [len(cardViewSizes)]cardImageView
-	state artworkState
-	art   Artwork
+	views       [len(cardViewSizes)]cardImageView
+	pending     *artworkRequest
+	unavailable bool
+}
 
-	attempts  int
-	nextRetry time.Time
+type artworkRequest struct {
+	art       Artwork
 	queueElem *list.Element
+	attempts  int
 }
 
-type decodedArtwork struct {
-	id  string
-	img *image.RGBA
+type artworkRetry struct {
+	request *artworkRequest
+	due     time.Time
 }
+
+type artworkResult struct {
+	request *artworkRequest
+	img     *image.RGBA
+	err     error
+}
+
+var errArtworkUnavailable = errors.New("artwork unavailable")
 
 // CardImageCache keeps workers and their results in the same generation.
 type CardImageCache struct {
@@ -66,16 +67,17 @@ type CardImageCache struct {
 
 type cardImageGeneration struct {
 	mu                           sync.RWMutex
-	completed                    chan decodedArtwork
+	completed                    chan artworkResult
 	ctx                          context.Context
 	cancel                       context.CancelFunc
 	queue                        list.List
 	activeWorkers                int
+	additions                    int
 	entries                      map[string]*artworkEntry
 	sources                      cardImageIndex
 	client                       *atomic.Pointer[http.Client]
 	full, variants, placeholders imageLRU
-	retries                      map[string]Artwork
+	retries                      map[string]artworkRetry
 	blankImage                   *ebiten.Image
 }
 
@@ -90,14 +92,16 @@ func NewCardImageCache() *CardImageCache {
 func (c *CardImageCache) newGeneration() *cardImageGeneration {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &cardImageGeneration{
-		ctx: ctx, cancel: cancel, client: &c.client,
+		ctx:          ctx,
+		cancel:       cancel,
+		client:       &c.client,
 		blankImage:   loadCardBlank(),
 		full:         imageLRU{limit: cardImageLimit},
 		variants:     imageLRU{limit: cardImageLimit},
 		placeholders: imageLRU{limit: cardImageLimit},
-		completed:    make(chan decodedArtwork, cardImageMaxWorkers*2),
+		completed:    make(chan artworkResult, cardImageMaxWorkers*2),
 		entries:      make(map[string]*artworkEntry),
-		retries:      make(map[string]Artwork),
+		retries:      make(map[string]artworkRetry),
 	}
 }
 
@@ -120,11 +124,19 @@ func (c *cardImageGeneration) lookup(id string) (img *ebiten.Image, resolved boo
 	if entry == nil {
 		return nil, false
 	}
-	if slot := &entry.views[CardViewFull]; slot.ready && slot.element != nil {
-		c.full.MoveToFront(slot.element)
-		return slot.element.Value.(retainedView).image, true
+	if img := c.fullImage(entry); img != nil {
+		return img, true
 	}
-	return nil, entry.state == artworkUnavailable
+	return nil, entry.unavailable
+}
+
+func (c *cardImageGeneration) fullImage(entry *artworkEntry) *ebiten.Image {
+	slot := &entry.views[CardViewFull]
+	if !slot.ready || slot.element == nil {
+		return nil
+	}
+	c.full.MoveToFront(slot.element)
+	return slot.element.Value.(retainedView).image
 }
 
 // Stats counts cached artwork images and generated placeholders.
@@ -146,10 +158,44 @@ func prepareArtwork(src image.Image) *image.RGBA {
 func (c *CardImageCache) Cache(id string, img image.Image) { c.active.Load().cache(id, img) }
 
 func (c *cardImageGeneration) cache(id string, img image.Image) {
-	ebitenImg := prepareArtwork(img)
+	prepared := prepareArtwork(img)
 	c.mu.Lock()
-	c.setReadyLocked(id, ebitenImg, true)
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	entry := c.entry(id)
+	if req := entry.pending; req != nil && req.queueElem != nil {
+		c.queue.Remove(req.queueElem)
+	}
+	entry.pending = nil
+	entry.unavailable = false
+	delete(c.retries, id)
+	c.publish(entry, prepared)
+}
+
+func (c *cardImageGeneration) entry(id string) *artworkEntry {
+	if entry := c.entries[id]; entry != nil {
+		return entry
+	}
+	if c.additions == cardImageLimit {
+		maps.DeleteFunc(c.entries, c.idle)
+		c.additions = 0
+	}
+	c.additions++
+	entry := &artworkEntry{}
+	c.entries[id] = entry
+	return entry
+}
+
+// Pending views must still receive their artwork after eviction.
+func (c *cardImageGeneration) idle(id string, entry *artworkEntry) bool {
+	if _, retry := c.retries[id]; retry || entry.pending != nil {
+		return false
+	}
+	for i := range entry.views {
+		if entry.views[i].element != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // Enqueue schedules artwork fetches at the back of the shared queue.
@@ -195,49 +241,42 @@ func (c *cardImageGeneration) enqueue(priority bool, arts []Artwork) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.enqueueLocked(priority, arts)
-}
-
-func (c *cardImageGeneration) enqueueLocked(priority bool, arts []Artwork) {
-	now := time.Now()
-
 	for _, art := range arts {
-		entry := c.entries[art.ID]
-		if entry != nil {
-			switch entry.state {
-			case artworkReady:
-				if element := entry.views[CardViewFull].element; element != nil {
-					c.full.MoveToFront(element)
-					continue
-				}
-			case artworkFetching, artworkUnavailable:
-				continue
-			case artworkQueued:
-				if priority && entry.queueElem != nil {
-					c.queue.MoveToFront(entry.queueElem)
-				}
-				continue
-			case artworkFailed:
-				if now.Before(entry.nextRetry) {
-					continue
-				}
-			}
-		} else {
-			entry = &artworkEntry{}
-			c.entries[art.ID] = entry
-		}
-		delete(c.retries, art.ID)
-		entry.state = artworkQueued
-		entry.art = art
-		if priority {
-			entry.queueElem = c.queue.PushFront(entry)
-		} else {
-			entry.queueElem = c.queue.PushBack(entry)
+		entry := c.entry(art.ID)
+		if c.fullImage(entry) == nil {
+			c.request(entry, art, priority)
 		}
 	}
-	spawn := min(c.queue.Len(), cardImageMaxWorkers-c.activeWorkers)
-	c.activeWorkers += spawn
-	for range spawn {
+}
+
+// The caller holds the generation lock for all queue changes.
+func (c *cardImageGeneration) request(entry *artworkEntry, art Artwork, priority bool) {
+	if entry.unavailable {
+		return
+	}
+	if req := entry.pending; req != nil {
+		if priority && req.queueElem != nil {
+			c.queue.MoveToFront(req.queueElem)
+		}
+		return
+	}
+	retry, failed := c.retries[art.ID]
+	if failed && time.Now().Before(retry.due) {
+		return
+	}
+	req := &artworkRequest{art: art}
+	if failed {
+		req.attempts = retry.request.attempts
+		delete(c.retries, art.ID)
+	}
+	entry.pending = req
+	if priority {
+		req.queueElem = c.queue.PushFront(req)
+	} else {
+		req.queueElem = c.queue.PushBack(req)
+	}
+	if c.activeWorkers < cardImageMaxWorkers {
+		c.activeWorkers++
 		go c.runWorker()
 	}
 }
@@ -250,181 +289,107 @@ func (c *cardImageGeneration) runWorker() {
 			c.mu.Unlock()
 			return
 		}
-		front := c.queue.Front()
-		entry := c.queue.Remove(front).(*artworkEntry)
-		entry.queueElem = nil
-		entry.state = artworkFetching
-		art := entry.art
+		req := c.queue.Remove(c.queue.Front()).(*artworkRequest)
+		req.queueElem = nil
 		c.mu.Unlock()
-
-		c.fetchAndCache(art)
-	}
-}
-
-func (c *cardImageGeneration) deliver(id string, img image.Image) {
-	result := decodedArtwork{id, prepareArtwork(img)}
-	select {
-	case c.completed <- result:
-	case <-c.ctx.Done():
+		result := c.fetch(req)
+		select {
+		case c.completed <- result:
+		case <-c.ctx.Done():
+			return
+		}
 	}
 }
 
 // UpdateCardImages applies completed work on the game thread.
 func UpdateCardImages() { defaultCardImageCache.Update() }
 
-// Update refreshes live images and retries failed requests while a screen holds a view.
+// Update retries failed requests while a screen holds a view.
 func (c *CardImageCache) Update() { c.active.Load().update() }
 
 func (c *cardImageGeneration) update() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for range len(c.completed) {
-		result := <-c.completed
-		c.setReadyLocked(result.id, result.img, false)
+		c.finish(<-c.completed)
 	}
 	now := time.Now()
-	for id, art := range c.retries {
-		entry := c.entries[id]
-		if now.Before(entry.nextRetry) {
+	for id, retry := range c.retries {
+		if now.Before(retry.due) {
 			continue
 		}
-		delete(c.retries, id)
-		if entry.hasViews() {
-			c.enqueueLocked(true, []Artwork{art})
+		entry := c.entries[id]
+		if entry.hasPendingViews() {
+			c.request(entry, retry.request.art, true)
+		} else {
+			delete(c.retries, id)
 		}
 	}
 }
 
-func (c *cardImageGeneration) setReadyLocked(id string, img *image.RGBA, overwrite bool) {
+func (c *cardImageGeneration) finish(result artworkResult) {
+	req := result.request
+	id := req.art.ID
 	entry := c.entries[id]
-	if entry == nil {
-		entry = &artworkEntry{}
-		c.entries[id] = entry
-	}
-	if !overwrite && entry.state == artworkReady {
+	// A direct replacement can supersede a request before its result arrives.
+	if entry == nil || entry.pending != req {
 		return
 	}
-	if entry.queueElem != nil {
-		c.queue.Remove(entry.queueElem)
-		entry.queueElem = nil
+	entry.pending = nil
+	switch {
+	case result.err == nil:
+		c.publish(entry, result.img)
+	case errors.Is(result.err, errArtworkUnavailable):
+		entry.unavailable = true
+	default:
+		c.releasePlaceholders(entry)
+		delay := min(cardImageRetryBase<<min(req.attempts, 4), cardImageRetryMax)
+		req.attempts++
+		c.retries[id] = artworkRetry{request: req, due: time.Now().Add(delay)}
+		fmt.Printf("WARN: fetch artwork %s: %v\n", id, result.err)
 	}
-	delete(c.retries, id)
-	entry.state = artworkReady
-	entry.art = Artwork{}
-	entry.attempts = 0
-	entry.nextRetry = time.Time{}
-	c.publish(entry, img)
 }
 
-func (c *cardImageGeneration) markUnavailable(id string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	entry := c.entries[id]
-	if entry != nil && entry.state == artworkReady {
-		return
+func (c *cardImageGeneration) fetch(req *artworkRequest) artworkResult {
+	img, ok := c.sources.decode(req.art.ID)
+	if !ok {
+		var err error
+		img, err = c.download(req.art)
+		if err != nil {
+			return artworkResult{request: req, err: err}
+		}
 	}
-	if entry == nil {
-		entry = &artworkEntry{}
-		c.entries[id] = entry
-	}
-	if entry.queueElem != nil {
-		c.queue.Remove(entry.queueElem)
-		entry.queueElem = nil
-	}
-	entry.state = artworkUnavailable
-	entry.art = Artwork{}
-	entry.attempts = 0
-	entry.nextRetry = time.Time{}
+	return artworkResult{request: req, img: prepareArtwork(img)}
 }
 
-func (c *cardImageGeneration) recordTransientFailure(id string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	entry := c.entries[id]
-	if entry != nil && entry.state == artworkReady {
-		return
-	}
-	if entry == nil {
-		entry = &artworkEntry{}
-		c.entries[id] = entry
-	}
-	if entry.queueElem != nil {
-		c.queue.Remove(entry.queueElem)
-		entry.queueElem = nil
-	}
-	c.releasePlaceholders(entry)
-	entry.state = artworkFailed
-	c.retries[id] = entry.art
-	entry.art = Artwork{}
-	entry.attempts++
-	shift := min(entry.attempts-1, 4)
-	delay := min(cardImageRetryBase<<shift, cardImageRetryMax)
-	entry.nextRetry = time.Now().Add(delay)
-}
-
-func (c *cardImageGeneration) fetchAndCache(card Artwork) {
-	ctx := c.ctx
-	if ctx.Err() != nil {
-		return
-	}
-	id := card.ID
-	if img, ok := c.sources.decode(id); ok {
-		c.deliver(id, img)
-		return
-	}
+func (c *cardImageGeneration) download(card Artwork) (image.Image, error) {
 	url := card.BorderCropURL
 	if url == "" {
 		url = card.PngURL
 	}
 	if url == "" {
-		fmt.Printf("WARN: No image URL for card: %s\n", card.CardName)
-		c.markUnavailable(id)
-		return
+		return nil, errArtworkUnavailable
 	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		fmt.Printf("WARN: Failed to create card image request for %s: %v\n", card.CardName, err)
-		c.markUnavailable(id)
-		return
+	req, err := http.NewRequestWithContext(c.ctx, http.MethodGet, url, nil)
+	if err != nil || req.URL.Host == "" || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
+		return nil, errArtworkUnavailable
 	}
 	req.Header.Set("User-Agent", cardImageUserAgent)
 	req.Header.Set("Accept", "image/*")
-
 	resp, err := c.client.Load().Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			return
-		}
-		fmt.Printf("WARN: Failed to fetch card image for %s: %v\n", card.CardName, err)
-		c.recordTransientFailure(id)
-		return
+		return nil, err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		fmt.Printf("WARN: HTTP %d fetching card image for %s\n", resp.StatusCode, card.CardName)
-		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
-			c.markUnavailable(id)
-			return
-		}
-		c.recordTransientFailure(id)
-		return
+	switch resp.StatusCode {
+	case http.StatusNotFound, http.StatusGone:
+		return nil, errArtworkUnavailable
+	case http.StatusOK:
+		img, _, decodeErr := image.Decode(resp.Body)
+		return img, decodeErr
+	default:
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-
-	img, _, err := image.Decode(resp.Body)
-	if err != nil {
-		if ctx.Err() != nil {
-			return
-		}
-		fmt.Printf("WARN: Failed to decode card image for %s: %v\n", card.CardName, err)
-		c.recordTransientFailure(id)
-		return
-	}
-
-	c.deliver(id, img)
 }
 
 func loadCardBlank() *ebiten.Image {
@@ -485,17 +450,6 @@ func ReloadCardImages() (int, error) {
 // EnqueueCardImages schedules background artwork fetches on the shared queue.
 func EnqueueCardImages(arts []Artwork) {
 	defaultCardImageCache.Enqueue(arts...)
-}
-
-func resizeToWidthWithInterpolator(src image.Image, targetWidth int, scaler draw.Interpolator) image.Image {
-	bounds := src.Bounds()
-	srcW := bounds.Dx()
-	srcH := bounds.Dy()
-	scale := float64(targetWidth) / float64(srcW)
-	targetHeight := int(float64(srcH) * scale)
-	dst := image.NewRGBA(image.Rect(0, 0, targetWidth, targetHeight))
-	scaler.Scale(dst, dst.Bounds(), src, bounds, draw.Over, nil)
-	return dst
 }
 
 type artworkCollector struct {

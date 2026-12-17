@@ -67,9 +67,9 @@ func (c *cardImageGeneration) retainArt(slot *cardImageView, img *ebiten.Image, 
 	}
 }
 
-func (e *artworkEntry) hasViews() bool {
+func (e *artworkEntry) hasPendingViews() bool {
 	for i := range e.views {
-		if e.views[i].live.Value() != nil {
+		if !e.views[i].ready && e.views[i].live.Value() != nil {
 			return true
 		}
 	}
@@ -87,24 +87,18 @@ func (c *cardImageGeneration) view(art Artwork, view CardView) (*ebiten.Image, e
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	entry := c.entries[art.ID]
-	if entry != nil {
-		slot := &entry.views[view]
-		if img := slot.live.Value(); img != nil && slot.ready {
-			c.retainArt(slot, img, view)
-			return img, nil
-		}
-	}
-	c.enqueueLocked(true, []Artwork{art})
-	entry = c.entries[art.ID]
+	entry := c.entry(art.ID)
 	slot := &entry.views[view]
 	img := slot.live.Value()
+	if img != nil && slot.ready {
+		c.retainArt(slot, img, view)
+		return img, nil
+	}
 	if img == nil {
 		size := cardViewSizes[view]
 		img = ebiten.NewImage(size.X, size.Y)
 		slot.live = weak.Make(img)
-		if entry.state == artworkReady {
-			full := entry.views[CardViewFull].element.Value.(retainedView).image
+		if full := c.fullImage(entry); full != nil {
 			drawCardView(img, full, view)
 			c.retainArt(slot, img, view)
 			return img, nil
@@ -112,7 +106,8 @@ func (c *cardImageGeneration) view(art Artwork, view CardView) (*ebiten.Image, e
 		slot.ready = false
 		c.drawPlaceholder(img, art.CardName, view)
 	}
-	if entry.state != artworkFailed {
+	c.request(entry, art, true)
+	if _, failed := c.retries[art.ID]; !failed {
 		c.placeholders.retain(slot, img)
 	}
 	return img, nil

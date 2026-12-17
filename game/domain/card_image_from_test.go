@@ -1,9 +1,10 @@
 package domain
 
 import (
-	"github.com/hajimehoshi/ebiten/v2"
 	"image/color"
 	"testing"
+
+	"github.com/hajimehoshi/ebiten/v2"
 )
 
 func TestCardImagePreservesLiveViewsAcrossReplacement(t *testing.T) {

@@ -3,7 +3,6 @@ package domain
 import (
 	"archive/zip"
 	"bytes"
-
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -18,7 +17,6 @@ import (
 	"time"
 
 	"github.com/benprew/s30/game/ui/fonts"
-
 	"golang.org/x/image/draw"
 )
 
@@ -34,20 +32,10 @@ func indexTestArchive(t *testing.T, data []byte) {
 }
 
 func fetchAndCacheArtwork(card Artwork) {
-	defaultCardImageCache.active.Load().fetchAndCache(card)
-	UpdateCardImages()
-}
-
-func (c *cardImageGeneration) setInFlightForTest(id string, active bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if active {
-		c.entries[id] = &artworkEntry{state: artworkFetching}
-		return
-	}
-	if entry := c.entries[id]; entry != nil && entry.state == artworkFetching {
-		delete(c.entries, id)
-	}
+	g := defaultCardImageCache.active.Load()
+	req := &artworkRequest{art: card}
+	g.entry(card.ID).pending = req
+	g.finish(g.fetch(req))
 }
 
 func TestArchiveLoadsRequestedImages(t *testing.T) {
@@ -70,7 +58,7 @@ func TestArchiveLoadsRequestedImages(t *testing.T) {
 			t.Errorf("card image %q was not cached", id)
 			continue
 		}
-		if got := cachedImageBounds(cached); got.Dx() != CardFullWidth {
+		if got := cached.Bounds(); got.Dx() != CardFullWidth {
 			t.Errorf("cached image %q width = %d, want %d", id, got.Dx(), CardFullWidth)
 		}
 	}
@@ -928,8 +916,15 @@ func solidCardImage(fill color.Color) image.Image {
 	return img
 }
 
-func cachedImageBounds(cached any) image.Rectangle {
-	return cached.(interface{ Bounds() image.Rectangle }).Bounds()
+func resizeToWidthWithInterpolator(src image.Image, targetWidth int, scaler draw.Interpolator) image.Image {
+	bounds := src.Bounds()
+	srcW := bounds.Dx()
+	srcH := bounds.Dy()
+	scale := float64(targetWidth) / float64(srcW)
+	targetHeight := int(float64(srcH) * scale)
+	dst := image.NewRGBA(image.Rect(0, 0, targetWidth, targetHeight))
+	scaler.Scale(dst, dst.Bounds(), src, bounds, draw.Over, nil)
+	return dst
 }
 
 func TestResizeToWidthWithInterpolators(t *testing.T) {
@@ -1041,6 +1036,49 @@ func TestCardImageRetriesWhileButtonHoldsImage(t *testing.T) {
 		got, ready := defaultCardImageCache.Get(art.ID)
 		if !ready || got != held || requests.Load() != 2 {
 			t.Fatalf("ready=%v shared=%v requests=%d", ready, held == got, requests.Load())
+		}
+	})
+}
+
+func TestArtworkCompletionRunsOnUpdate(t *testing.T) {
+	withCardImageTransport(t, func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+	})
+	synctest.Test(t, func(t *testing.T) {
+		ClearCardImageCache()
+		defer ClearCardImageCache()
+		art := Artwork{ID: "late", CardName: "Late", PngURL: "https://example.test/image"}
+		EnqueueCardImages([]Artwork{art})
+		synctest.Wait()
+		if art.ImageLoaded() {
+			t.Error("worker applied failure before the game update")
+		}
+		CacheCardImage(art.ID, solidCardImage(color.White))
+		UpdateCardImages()
+		if _, ok := defaultCardImageCache.Get(art.ID); !ok {
+			t.Fatal("late failure removed directly supplied artwork")
+		}
+	})
+}
+
+func TestPreloadFailureDoesNotRetryWithoutDemand(t *testing.T) {
+	var requests atomic.Int32
+	withCardImageTransport(t, func(*http.Request) (*http.Response, error) {
+		requests.Add(1)
+		return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody}, nil
+	})
+	synctest.Test(t, func(t *testing.T) {
+		ClearCardImageCache()
+		defer ClearCardImageCache()
+		art := Artwork{ID: "unused", PngURL: "https://example.test/unused"}
+		EnqueueCardImages([]Artwork{art})
+		synctest.Wait()
+		UpdateCardImages()
+		time.Sleep(cardImageRetryMax)
+		UpdateCardImages()
+		synctest.Wait()
+		if requests.Load() != 1 {
+			t.Fatalf("requests=%d", requests.Load())
 		}
 	})
 }

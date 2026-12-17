@@ -2,15 +2,15 @@ package domain
 
 import (
 	"image"
+	"strconv"
 	"testing"
+	"time"
 )
 
 func TestCardImageSharesVariantsAndRefreshesArt(t *testing.T) {
 	ClearCardImageCache()
 	t.Cleanup(ClearCardImageCache)
 	card := &Card{CardName: "Test", Artworks: []Artwork{{ID: "variant-test", CardName: "Test"}}}
-	defaultCardImageCache.active.Load().setInFlightForTest(card.DefaultArtwork().ID, true)
-	t.Cleanup(func() { defaultCardImageCache.active.Load().setInFlightForTest(card.DefaultArtwork().ID, false) })
 	placeholder, err := card.CardImage(CardViewArtMini)
 	if err != nil {
 		t.Fatal(err)
@@ -74,9 +74,6 @@ func TestCardArtworkLRULimits(t *testing.T) {
 	}
 	g.full.limit, g.variants.limit, g.placeholders.limit = 2, 2, 2
 	arts := []Artwork{{ID: "a"}, {ID: "b"}, {ID: "c"}}
-	for _, art := range arts {
-		g.setInFlightForTest(art.ID, true)
-	}
 	held, _ := g.view(arts[0], CardViewArtMini)
 	for _, art := range arts[1:] {
 		_, _ = g.view(art, CardViewFull)
@@ -113,7 +110,7 @@ func TestCardArtworkLRULimits(t *testing.T) {
 	if got, _ := g.view(arts[0], CardViewArtMini); got != held {
 		t.Fatal("lost variant after source eviction")
 	}
-	if g.entries["a"].state == artworkFetching || g.entries["a"].state == artworkQueued {
+	if g.entries["a"].pending != nil {
 		t.Fatal("variant hit fetched source")
 	}
 }
@@ -156,5 +153,43 @@ func TestCardImagePresets(t *testing.T) {
 		if img != again {
 			t.Fatalf("view %d was not shared", tc.view)
 		}
+	}
+}
+
+func TestEvictedArtworkReleasesIdleEntries(t *testing.T) {
+	c := NewCardImageCache()
+	g := c.active.Load()
+	defer g.cancel()
+	g.full.limit = 2
+	src := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	for i := range cardImageLimit + 3 {
+		g.publish(g.entry(strconv.Itoa(i)), src)
+	}
+	if n := len(g.entries); n > 2+cardImageLimit {
+		t.Fatalf("cache kept %d entries for two images", n)
+	}
+}
+
+func TestEvictedSourceCanBeLoadedAgain(t *testing.T) {
+	c := NewCardImageCache()
+	g := c.active.Load()
+	defer g.cancel()
+	g.full.limit = 1
+	src := image.NewRGBA(image.Rect(0, 0, 245, 342))
+	art := Artwork{ID: "reload"}
+	g.sources = cardImageIndex{art.ID: {func() (image.Image, error) { return src, nil }}}
+	c.Cache(art.ID, src)
+	c.Cache("other", src)
+	c.Enqueue(art)
+	select {
+	case result := <-g.completed:
+		g.mu.Lock()
+		g.finish(result)
+		g.mu.Unlock()
+	case <-time.After(2 * time.Second):
+		t.Fatal("evicted source was not requested")
+	}
+	if _, ok := c.Get(art.ID); !ok {
+		t.Fatal("evicted image was not restored")
 	}
 }

@@ -318,9 +318,22 @@ compressed saves in the browser origin's `localStorage`.
 Go's `embed` package compiles sprites, fonts, card data, and configs into the
 binary. When a new game starts or a save loads, the game preloads artwork for
 the player's collection and bonus duel cards in the background. Screens
-request other artwork during play. The game caches each image in memory.
-If the image is unavailable locally, the game uses the printing's border crop
-URL or its PNG URL if the border crop URL is empty.
+request other artwork during play. The game checks loose mod images, the mod
+archive, and the embedded archive in that order. If no local image decodes,
+the game uses the printing's border crop URL or its PNG URL if the border
+crop URL is empty.
+
+Up to four workers fetch and decode artwork. Each game loop calls
+`domain.UpdateCardImages()` to apply results and retry transient failures.
+Screens can keep the image returned by `CardImage`. The cache updates its
+pixels in place when the artwork arrives. Each mod activation prepares a
+new source index before replacing the active cache and canceling old work.
+
+The cache keeps up to 512 full images, 512 display variants across all sizes,
+and 512 labeled placeholders. Each group evicts its least recently used
+image independently. Screens can still hold images after eviction. A weak
+reference lets the cache update a pending image that a screen still holds.
+
 To bundle artwork in a custom build, put a ZIP archive in
 `assets/art/cardimages.zip` and build with `-tags embedded_card_images`.
 The game indexes the archive at startup and decodes each image on demand.
