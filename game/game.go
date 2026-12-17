@@ -426,6 +426,7 @@ func (g *Game) Update() error {
 				return fmt.Errorf("failed to create new level: %s", err)
 			}
 			l.SetIdentity(cur.GameID, cur.Difficulty, cur.PlayerColor)
+			l.SetViewport(cur.Viewport)
 			if err := applyDebugOptions(l, g.options); err != nil {
 				return fmt.Errorf("failed to apply debug options: %w", err)
 			}

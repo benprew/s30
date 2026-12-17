@@ -231,6 +231,35 @@ func TestRetainMainLandmassDropsPeninsulaCutOffByDiagonalWater(t *testing.T) {
 	}
 }
 
+func TestPlayerCanEnterSouthernCity(t *testing.T) {
+	level := placeTestCities(1)
+	level.TileWidth, level.TileHeight = 206, 102
+	level.SetViewport(Viewport{X: 100, Y: 75, Width: 820, Height: 425})
+	level.Player = &domain.Player{Food: 10}
+	level.Player.MoveSpeed = 1
+	city := image.Pt(22, 60)
+	if !level.Tile(city).IsCity() {
+		t.Fatalf("expected a city at %v", city)
+	}
+	destination := level.TileToPixel(city).Sub(image.Pt(0, level.TileHeight/4))
+	level.Player.SetLoc(destination.Sub(image.Pt(0, 100)))
+	for range 100 {
+		level.Player.Update(domain.DirDown, level.IsWaterAtPixel)
+	}
+	if err := level.UpdateWorld(); err != nil {
+		t.Fatal(err)
+	}
+	if got := level.CharacterTile(); got != city {
+		t.Fatalf("player reached %v, want city %v", got, city)
+	}
+	if got := level.Player.Loc(); got != destination {
+		t.Fatalf("player position = %v, want %v", got, destination)
+	}
+	if got := level.cameraCenter().Y; got != 3000 {
+		t.Fatalf("camera Y = %d, want 3000", got)
+	}
+}
+
 func TestGeneratedLandmarksAreWalkableFromMainland(t *testing.T) {
 	for seed := int64(1); seed <= 100; seed++ {
 		level := createTestLevel(47, 63)

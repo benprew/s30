@@ -204,31 +204,30 @@ func NewLevelWithSeed(c *domain.Player, seed int64) (*Level, error) {
 func (l *Level) Draw(screen *ebiten.Image, scale float64) {
 	padding := 400
 
-	l.ensureCamera()
-	cameraLoc := l.Camera.Loc()
+	cameraLoc := l.cameraCenter()
+	offset := l.Viewport.Center().Sub(cameraLoc)
+	viewport := l.Viewport.Bounds()
 
 	l.RenderZigzag(screen, cameraLoc.X, cameraLoc.Y, (l.Viewport.Width/2)+padding, (l.Viewport.Height/2)+padding)
 
 	// Draw enemies
 	for _, e := range l.Enemies {
-		eLoc := e.Loc()
-		eDim := e.Dims()
-		if !l.isVisible(eLoc.X, eLoc.Y, eDim.Dx(), eDim.Dy()) {
-			continue // Skip if not visible
+		pos := e.Loc().Add(offset)
+		size := e.Dims().Size()
+		bounds := image.Rectangle{Max: size}.Add(pos.Sub(size.Div(2)))
+		if !bounds.Overlaps(viewport) {
+			continue
 		}
-
-		screenX, screenY := l.screenOffset(eLoc.X, eLoc.Y)
 		// Draw enemy
 		enemyOp := &ebiten.DrawImageOptions{}
 		enemyOp.GeoM.Scale(scale, scale)
 		enemyOp.GeoM.Translate(-float64(domain.SpriteWidth/2)*scale, -float64(domain.SpriteHeight/2)*scale)
-		enemyOp.GeoM.Translate(float64(screenX), float64(screenY))
+		enemyOp.GeoM.Translate(float64(pos.X), float64(pos.Y))
 		e.Draw(screen, enemyOp)
 	}
 
 	// Draw player
-	pLoc := l.Player.Loc()
-	screenX, screenY := l.screenOffset(pLoc.X, pLoc.Y)
+	playerPos := l.Player.Loc().Add(offset)
 
 	options := &ebiten.DrawImageOptions{}
 	options.GeoM.Scale(scale, scale)
@@ -236,28 +235,18 @@ func (l *Level) Draw(screen *ebiten.Image, scale float64) {
 		-float64(domain.SpriteWidth/2)*scale,
 		-float64(domain.SpriteHeight/2)*scale,
 	)
-	options.GeoM.Translate(float64(screenX), float64(screenY))
+	options.GeoM.Translate(float64(playerPos.X), float64(playerPos.Y))
 
-	l.Player.Draw(screen, options, screenX, screenY)
+	l.Player.Draw(screen, options, playerPos.X, playerPos.Y)
 }
 
 func (l *Level) UpdateWorld() error {
 	l.totalTicks++
 	l.ticksSinceLastInteraction++
 
-	dirBits, err := l.Player.Update(
-		l.Viewport.Width,
-		l.Viewport.Height,
-		l.LevelW(),
-		l.LevelH(),
-		func(pos image.Point) bool {
-			return l.IsWaterAtPixel(pos)
-		},
-	)
-	if err != nil {
-		return err
-	}
-
+	offset := l.Viewport.Center().Sub(l.cameraCenter())
+	dirBits := domain.PlayerMoveDirection(l.Player.Loc().Add(offset))
+	l.Player.Update(dirBits, l.IsWaterAtPixel)
 	l.UpdateCamera(dirBits)
 
 	for i := range l.Enemies {
@@ -419,42 +408,6 @@ func (l *Level) AllCastlesDefeated() bool {
 		}
 	}
 	return true
-}
-
-func (l *Level) isVisible(x, y, width, height int) bool {
-	// Convert sprite center to top-left corner for culling.
-	// This is necessary to match Ebiten's render positioning.
-	x -= width / 2
-	y -= height / 2
-
-	// Convert world coordinates based on the camera position.
-	l.ensureCamera()
-	cameraLoc := l.Camera.Loc()
-	viewportCenter := l.Viewport.Center()
-
-	screenX := cameraLoc.X - viewportCenter.X
-	screenY := cameraLoc.Y - viewportCenter.Y
-
-	// Check if the object is within the viewport bounds.
-	if x+width < screenX ||
-		x > screenX+l.Viewport.Width ||
-		y+height < screenY ||
-		y > screenY+l.Viewport.Height {
-		return false
-	}
-
-	return true
-}
-
-func (l *Level) screenOffset(x, y int) (int, int) {
-	l.ensureCamera()
-	cameraLoc := l.Camera.Loc()
-	viewportCenter := l.Viewport.Center()
-
-	screenX := cameraLoc.X - viewportCenter.X
-	screenY := cameraLoc.Y - viewportCenter.Y
-
-	return x - screenX, y - screenY
 }
 
 func (l *Level) SpawnEnemies(count int) error {
@@ -642,7 +595,7 @@ func (l *Level) PixelToTile(pixel image.Point) image.Point {
 	tileY := pixel.Y / (l.TileHeight / 2)
 	tileX := (pixel.X - (tileY%2)*(l.TileWidth/2)) / l.TileWidth
 
-	if pixel.X < 0 || tileX >= l.W || pixel.Y < 0 || tileY >= l.H {
+	if pixel.X < 0 || pixel.X >= l.LevelW() || pixel.Y < 0 || tileY >= l.H {
 		return image.Point{-1, -1}
 	}
 

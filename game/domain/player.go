@@ -167,9 +167,8 @@ func (p *Player) NumCards() int {
 	return p.CardCollection.NumCards()
 }
 
-func (p *Player) Update(viewportW, viewportH, levelW, levelH int, isBlocked func(image.Point) bool) (int, error) {
+func (p *Player) Update(dirBits int, isBlocked func(image.Point) bool) {
 	oldX, oldY := p.X, p.Y
-	dirBits := p.Move(viewportW, viewportH)
 	p.updateSpeedPenalty()
 	p.UpdateWithCollision(dirBits, isBlocked)
 
@@ -192,20 +191,6 @@ func (p *Player) Update(viewportW, viewportH, levelW, levelH int, isBlocked func
 			p.Food--
 		}
 	}
-
-	if p.X < viewportW/2 {
-		p.X = viewportW / 2
-	}
-	if p.X > levelW-viewportW/2 {
-		p.X = levelW - viewportW/2
-	}
-	if p.Y < viewportH/2 {
-		p.Y = viewportH / 2
-	} else if p.Y > levelH-viewportH/2 {
-		p.Y = levelH - viewportH/2
-	}
-
-	return dirBits, nil
 }
 
 func (p *Player) updateSpeedPenalty() {
@@ -224,11 +209,11 @@ func (p *Player) SetLoc(loc image.Point) {
 	p.Y = loc.Y
 }
 
-func (p *Player) Move(screenW, screenH int) (dirBits int) {
-	dirBits = moveDirectionBits(ebiten.IsKeyPressed)
+func PlayerMoveDirection(playerScreenPos image.Point) int {
+	dirBits := moveDirectionBits(ebiten.IsKeyPressed)
 
 	if ui.Pressed() {
-		dirBits |= pointerMoveDirection(ui.Position(), screenW, screenH)
+		dirBits |= pointerMoveDirection(ui.Position(), playerScreenPos)
 	}
 
 	return dirBits
@@ -251,8 +236,8 @@ func moveDirectionBits(isKeyPressed func(ebiten.Key) bool) int {
 	return dirBits
 }
 
-func pointerMoveDirection(position image.Point, screenW, screenH int) int {
-	delta := position.Sub(image.Pt(screenW/2, screenH/2))
+func pointerMoveDirection(position, playerScreenPos image.Point) int {
+	delta := position.Sub(playerScreenPos)
 	const moveThreshold = 50
 	direction := 0
 	if delta.X > moveThreshold {

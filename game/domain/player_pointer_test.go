@@ -17,9 +17,19 @@ func TestPointerMoveDirection(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := pointerMoveDirection(test.pos, 1024, 768); got != test.want {
+			if got := pointerMoveDirection(test.pos, image.Pt(512, 384)); got != test.want {
 				t.Fatalf("pointerMoveDirection() = %d, want %d", got, test.want)
 			}
 		})
+	}
+}
+
+func TestPointerMovementNearSouthernEdge(t *testing.T) {
+	player := image.Pt(510, 373)
+	if got := pointerMoveDirection(image.Pt(510, 287), player); got != DirUp {
+		t.Fatalf("pointer at viewport center: direction = %d, want up", got)
+	}
+	if got := pointerMoveDirection(player, player); got != 0 {
+		t.Fatalf("pointer on player: direction = %d, want no movement", got)
 	}
 }

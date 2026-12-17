@@ -1,11 +1,38 @@
 package world
 
 import (
+	"image"
 	"testing"
 
 	"github.com/benprew/s30/game/domain"
 	"github.com/benprew/s30/game/timing"
 )
+
+func TestCameraCenterKeepsViewportInsideLevel(t *testing.T) {
+	l := &Level{
+		W: 47, H: 63, TileWidth: 206, TileHeight: 102,
+		Viewport: Viewport{X: 100, Y: 75, Width: 820, Height: 425},
+		Player:   &domain.Player{},
+	}
+	l.ensureCamera()
+	l.Camera.SetDynamicOffset(25, 25)
+	for _, tc := range []struct {
+		player, want image.Point
+	}{
+		{image.Pt(0, 0), image.Pt(410, 212)},
+		{image.Pt(1000, 1000), image.Pt(1025, 1025)},
+		{image.Pt(l.LevelW()-1, l.LevelH()-1), image.Pt(l.LevelW()-410, l.LevelH()-213)},
+	} {
+		l.Player.SetLoc(tc.player)
+		if got := l.cameraCenter(); got != tc.want {
+			t.Errorf("player %v: camera center = %v, want %v", tc.player, got, tc.want)
+		}
+	}
+	l.W, l.H = 2, 2
+	if got := l.cameraCenter(); got != image.Pt(206, 51) {
+		t.Errorf("small level: camera center = %v, want (206,51)", got)
+	}
+}
 
 func TestCamera_Loc(t *testing.T) {
 	cam := NewCamera()

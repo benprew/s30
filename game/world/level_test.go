@@ -174,6 +174,28 @@ func TestConnectCityBFSUsesLowerCostTerrain(t *testing.T) {
 	}
 }
 
+func TestPlayerCannotLeaveLevel(t *testing.T) {
+	l := createTestLevel(10, 20)
+	l.TileWidth, l.TileHeight = 206, 102
+	player := &domain.Player{Food: 10}
+	player.MoveSpeed = 1
+	for _, tc := range []struct {
+		start image.Point
+		dir   int
+	}{
+		{image.Pt(0, 75), domain.DirLeft},
+		{image.Pt(l.LevelW()-1, 75), domain.DirRight},
+		{image.Pt(500, 0), domain.DirUp},
+		{image.Pt(500, l.LevelH()-1), domain.DirDown},
+	} {
+		player.SetLoc(tc.start)
+		player.Update(tc.dir, l.IsWaterAtPixel)
+		if got := player.Loc(); got != tc.start {
+			t.Errorf("player left the level at %v from %v", got, tc.start)
+		}
+	}
+}
+
 func TestTileToPixel(t *testing.T) {
 	// Initialize a level with known tile dimensions
 	l := &Level{

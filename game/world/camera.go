@@ -64,6 +64,23 @@ func NewCamera() *Camera {
 	}
 }
 
+func (l *Level) cameraCenter() image.Point {
+	l.ensureCamera()
+	target := l.Camera.Loc()
+	return image.Pt(
+		cameraAxis(target.X, l.Viewport.Width, l.LevelW()),
+		cameraAxis(target.Y, l.Viewport.Height, l.LevelH()),
+	)
+}
+
+func cameraAxis(target, viewportSize, levelSize int) int {
+	if viewportSize >= levelSize {
+		return levelSize / 2
+	}
+	half := viewportSize / 2
+	return clampInt(target-half, 0, levelSize-viewportSize) + half
+}
+
 func (c *Camera) Loc() image.Point {
 	if c == nil {
 		return image.Point{}
