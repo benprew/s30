@@ -120,3 +120,75 @@ func TestLoadAssetButtonMap(t *testing.T) {
 		t.Fatal("expected error for missing button sprite map")
 	}
 }
+
+func TestDecodeMaskedImageUsesLuminance(t *testing.T) {
+	raw := encodeTestPNG(t, 2, 1, color.RGBA{G: 255, A: 255})
+	img, err := decodeMaskedImage(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := color.NRGBA{G: 255, A: 150}
+	if got := img.NRGBAAt(0, 0); got != want {
+		t.Errorf("green mask gave %v, want %v", got, want)
+	}
+}
+
+func TestLoadAssetMaskedImage(t *testing.T) {
+	t.Cleanup(assets.Reset)
+	t.Cleanup(ResetRegistry)
+
+	summonPath := assets.DirDuel + "/Summon.pic.png"
+	raw, err := assets.ReadFile(summonPath)
+	if err != nil {
+		t.Fatalf("ReadFile(%q) error: %v", summonPath, err)
+	}
+	nrgba, err := decodeMaskedImage(raw)
+	if err != nil {
+		t.Fatalf("decodeMaskedImage(%q) error: %v", summonPath, err)
+	}
+	if nrgba.Bounds().Dx() != 97 || nrgba.Bounds().Dy() != 97 {
+		t.Fatalf("decoded bounds = %v, want 97x97", nrgba.Bounds())
+	}
+	if got := nrgba.NRGBAAt(0, 0).A; got != 0 {
+		t.Fatalf("corner alpha = %d, want 0 (transparent background)", got)
+	}
+	opaqueCount := 0
+	for y := range 97 {
+		for x := range 97 {
+			if nrgba.NRGBAAt(x, y).A == 255 {
+				opaqueCount++
+			}
+		}
+	}
+	if opaqueCount != 1788 {
+		t.Fatalf("opaque pixel count = %d, want 1788", opaqueCount)
+	}
+
+	img, err := LoadAssetMaskedImage(summonPath)
+	if err != nil {
+		t.Fatalf("LoadAssetMaskedImage(%q) error: %v", summonPath, err)
+	}
+	if img.Bounds().Dx() != 97 || img.Bounds().Dy() != 97 {
+		t.Fatalf("sprite bounds = %v, want 97x97", img.Bounds())
+	}
+
+	if _, widthErr := LoadMaskedImage(encodeTestPNG(t, 5, 4, color.RGBA{R: 255, A: 255})); widthErr == nil {
+		t.Fatal("expected error for odd-width masked image")
+	}
+	if _, missingErr := LoadAssetMaskedImage("art/does-not-exist.png"); missingErr == nil {
+		t.Fatal("expected error for missing masked asset")
+	}
+
+	override := fstest.MapFS{
+		summonPath: {Data: encodeTestPNG(t, 20, 10, color.RGBA{R: 255, G: 255, B: 255, A: 255})},
+	}
+	assets.SetActiveFS(assets.NewLayeredFS(assets.Layer{FS: override}, assets.Layer{FS: assets.BaseFS()}))
+
+	modImg, err := LoadAssetMaskedImage(summonPath)
+	if err != nil {
+		t.Fatalf("LoadAssetMaskedImage override error: %v", err)
+	}
+	if modImg.Bounds().Dx() != 10 || modImg.Bounds().Dy() != 10 {
+		t.Fatalf("override bounds = %v, want 10x10", modImg.Bounds())
+	}
+}
