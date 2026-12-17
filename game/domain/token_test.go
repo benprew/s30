@@ -21,7 +21,7 @@ func TestFetchAndCacheCardImageWithoutURLKeepsTheName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CardImage() error = %v", err)
 	}
-	if img != labeledBlankCard(card.CardName) {
+	if _, blanks := CardImageCacheStats(); img == nil || blanks != 1 {
 		t.Error("card without a URL returned an unlabeled blank instead of a labeled one")
 	}
 }

@@ -594,8 +594,8 @@ func TestDuelWinRefreshesBonusArt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got == old || got != want {
-				t.Fatal("bonus retained old art or lost the selected artwork")
+			if got != old || got != want {
+				t.Fatal("bonus lost the shared artwork")
 			}
 		})
 	}

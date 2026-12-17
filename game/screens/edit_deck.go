@@ -65,7 +65,6 @@ type EditDeckScreen struct {
 	ignoreDrag         bool
 
 	// Track buttons that already have card art.
-	refreshedArt     map[string]bool
 	collectionGroups map[string]*cardGroup
 	filter           collectionFilter
 	filterButtons    []*filterButton
@@ -268,44 +267,6 @@ func (s *EditDeckScreen) createCollectionButtons() ([]*elements.Button, error) {
 	return buttons, nil
 }
 
-// refreshCollectionImages replaces images when card art becomes available.
-func (s *EditDeckScreen) refreshCollectionImages() {
-	if s.refreshedArt == nil {
-		s.refreshedArt = make(map[string]bool)
-	}
-	for _, btn := range s.CollectionList.GetItems() {
-		if s.refreshedArt[btn.ID] {
-			continue
-		}
-		group, ok := s.collectionGroups[btn.ID]
-		if !ok || group.owned == nil {
-			continue
-		}
-		if !group.owned.ImageLoaded() {
-			continue
-		}
-		cardImg, err := group.owned.CardImage(domain.CardViewArtOnly)
-		if err != nil {
-			continue
-		}
-		btn.Normal, btn.Hover, btn.Pressed = cardImg, cardImg, cardImg
-		s.refreshedArt[btn.ID] = true
-	}
-}
-
-func (s *EditDeckScreen) refreshDeckDragImages() {
-	for _, display := range s.visibleDeckCards() {
-		if !display.owned.ImageLoaded() {
-			continue
-		}
-		img, err := display.owned.CardImage(domain.CardViewArtMini)
-		if err != nil || img == nil {
-			continue
-		}
-		display.drag.Normal, display.drag.Hover, display.drag.Pressed = img, img, img
-	}
-}
-
 // createDraggableItems wraps collection buttons as draggable items
 func (s *EditDeckScreen) createDraggableItems(buttons []*elements.Button) {
 	s.draggableItems = make(map[*elements.Button]*dragdrop.DraggableButton, len(buttons))
@@ -318,7 +279,6 @@ func (s *EditDeckScreen) createDraggableItems(buttons []*elements.Button) {
 
 // reloadCollectionList rebuilds the collection list after deck changes
 func (s *EditDeckScreen) reloadCollectionList() error {
-	s.refreshedArt = nil
 
 	collectionButtons, err := s.createCollectionButtons()
 	if err != nil {
@@ -480,8 +440,6 @@ func (s *EditDeckScreen) Update(W, H int, scale float64) (screenui.ScreenName, s
 
 	pos := ui.Position()
 	pointer := image.Pt(int(float64(pos.X)/scale), int(float64(pos.Y)/scale))
-	s.refreshCollectionImages()
-	s.refreshDeckDragImages()
 
 	if s.ignoreDrag {
 		s.ignoreDrag = ui.Pressed()

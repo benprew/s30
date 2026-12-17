@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/benprew/s30/assets"
-	"github.com/hajimehoshi/ebiten/v2"
 )
 
 type CardType string
@@ -263,21 +262,6 @@ func FindCardBySanitizedName(nameish string) *Card {
 // FindCardByID finds a definition by its card name.
 func FindCardByID(id string) *Card {
 	return FindCardByName(id)
-}
-
-func (card *Card) fullCardImage() *ebiten.Image {
-	return card.DefaultArtwork().fullCardImage()
-}
-
-func (art Artwork) fullCardImage() *ebiten.Image {
-	img, resolved := defaultCardImageCache.lookup(art.ID)
-	if img != nil {
-		return img
-	}
-	if !resolved {
-		defaultCardImageCache.EnqueuePriority(art)
-	}
-	return defaultCardImageCache.labeledBlank(art.CardName)
 }
 
 func (c *Card) SalePrice(city *City) int {

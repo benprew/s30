@@ -3,6 +3,8 @@ package domain
 import (
 	"image"
 	"testing"
+
+	"github.com/hajimehoshi/ebiten/v2"
 )
 
 func TestCardImageSharesVariantsAndRefreshesArt(t *testing.T) {
@@ -22,8 +24,8 @@ func TestCardImageSharesVariantsAndRefreshesArt(t *testing.T) {
 	}
 	CacheCardImage(card.DefaultArtwork().ID, image.NewRGBA(image.Rect(0, 0, CardFullWidth, 342)))
 	loaded, _ := card.CardImage(CardViewArtMini)
-	if loaded == placeholder {
-		t.Fatal("placeholder was retained after art arrived")
+	if loaded != placeholder {
+		t.Fatal("art arrival invalidated a live view")
 	}
 	if loaded.Bounds().Dx() != 110 || loaded.Bounds().Dy() != 96 {
 		t.Fatalf("unexpected bounds: %v", loaded.Bounds())
@@ -38,8 +40,8 @@ func TestCardImageSharesVariantsAndRefreshesArt(t *testing.T) {
 	}
 	CacheCardImage(card.DefaultArtwork().ID, image.NewRGBA(image.Rect(0, 0, CardFullWidth, 342)))
 	replaced, _ := card.CardImage(CardViewArtMini)
-	if replaced == loaded {
-		t.Fatal("replacement art was not used")
+	if replaced != loaded {
+		t.Fatal("replacement invalidated a live view")
 	}
 	ClearCardImageCache()
 	cleared, _ := card.CardImage(CardViewArtMini)
@@ -66,31 +68,16 @@ func TestCardImageSeparatesPrintings(t *testing.T) {
 }
 
 func TestCardImageVariantCacheLimit(t *testing.T) {
-	ClearCardImageCache()
-	t.Cleanup(ClearCardImageCache)
-	art := Artwork{ID: "cache-limit", CardName: "Test"}
-	CacheCardImage(art.ID, image.NewRGBA(image.Rect(0, 0, CardFullWidth, 342)))
-	oldest, _ := art.CardImage(CardViewArtMini)
-	for i := 2; i <= cardImageVariantLimit; i++ {
-		art.CardName = string(rune(i))
-		if _, err := art.CardImage(CardViewArtMini); err != nil {
-			t.Fatal(err)
-		}
+	c := NewCardImageCache()
+	defer c.Clear()
+	var slots [cardImageVariantLimit + 1]cardImageView
+	for i := range cardImageVariantLimit {
+		c.retainVariant(&slots[i], ebiten.NewImage(1, 1))
 	}
-	art.CardName = "Test"
-	retained, _ := art.CardImage(CardViewArtMini)
-	if retained != oldest {
-		t.Fatal("cache removed an image before reaching its limit")
-	}
-	art.CardName = "extra"
-	_, _ = art.CardImage(CardViewArtMini)
-	art.CardName = "Test"
-	retained, _ = art.CardImage(CardViewArtMini)
-	if retained != oldest {
-		t.Fatal("cache removed a recently used image")
-	}
-	if len(cardImageVariants.entries) != cardImageVariantLimit {
-		t.Fatal("cache exceeded its limit")
+	c.retainVariant(&slots[0], nil)
+	c.retainVariant(&slots[cardImageVariantLimit], ebiten.NewImage(1, 1))
+	if c.variants.Len() != cardImageVariantLimit || slots[0].element == nil || slots[1].element != nil {
+		t.Fatal("variant cache did not evict the least recently used image")
 	}
 }
 

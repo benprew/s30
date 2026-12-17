@@ -29,6 +29,7 @@ type testGame struct {
 }
 
 func (g *testGame) Update() error {
+	domain.UpdateCardImages()
 	g.updatePointer()
 	next, screen, err := g.screens[g.current].Update(1024, 768, 1.0)
 	if err != nil {

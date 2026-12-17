@@ -46,6 +46,7 @@ type editorGame struct {
 }
 
 func (g *editorGame) Update() error {
+	domain.UpdateCardImages()
 	g.updatePointer()
 	next, _, err := g.screen.Update(editorScreenWidth, editorScreenHeight, 1)
 	if err != nil {

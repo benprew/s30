@@ -88,10 +88,12 @@ func TestGamePreloadsCollectionPrintings(t *testing.T) {
 	player := &domain.Player{Character: domain.Character{CardCollection: collection}}
 
 	synctest.Test(t, func(t *testing.T) {
+		defer domain.ClearCardImageCache()
 		if err := g.initWorld(&world.Level{Player: player}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
+		domain.UpdateCardImages()
 		if cards, _ := domain.CardImageCacheStats(); !ownedArt.ImageLoaded() || cards != 1 {
 			t.Fatalf("preloaded %d card images, want only %q", cards, ownedArt.ID)
 		}
@@ -100,6 +102,7 @@ func TestGamePreloadsCollectionPrintings(t *testing.T) {
 			t.Fatal(err)
 		}
 		synctest.Wait()
+		domain.UpdateCardImages()
 		if cards, _ := domain.CardImageCacheStats(); !defaultArt.ImageLoaded() || cards != 2 {
 			t.Fatalf("after requesting %q: cached %d card images, want 2", defaultArt.ID, cards)
 		}

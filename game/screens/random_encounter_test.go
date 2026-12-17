@@ -23,7 +23,7 @@ func TestRandomEncounterRefreshesSelectedArt(t *testing.T) {
 	old := s.cardImage()
 	domain.CacheCardImage(owned.ArtworkID(), image.NewRGBA(image.Rect(0, 0, 245, 342)))
 	want, _ := owned.CardImage(domain.CardViewFullMini)
-	if got := s.cardImage(); got == old || got != want {
-		t.Fatal("encounter retained old art or lost the selected artwork")
+	if got := s.cardImage(); got != old || got != want {
+		t.Fatal("encounter lost the shared artwork")
 	}
 }

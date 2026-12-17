@@ -32,13 +32,13 @@ func TestRefreshDeckDragImagesPreservesDragButton(t *testing.T) {
 	button := screen.deckCardDisplays[0].drag
 	button.State = elements.StatePressed
 	domain.CacheCardImage(card.DefaultArtwork().ID, image.NewRGBA(image.Rect(0, 0, domain.CardFullWidth, 342)))
-	screen.refreshDeckDragImages()
+
 	updated, err := owned.CardImage(domain.CardViewArtMini)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated == old {
-		t.Fatal("deck display retained old artwork")
+	if updated != old {
+		t.Fatal("deck display lost its image reference")
 	}
 	if screen.deckCardDisplays[0].drag != button || button.State != elements.StatePressed {
 		t.Fatal("art refresh changed the active drag button")

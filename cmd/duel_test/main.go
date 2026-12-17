@@ -105,6 +105,7 @@ func (g *testGame) finishMemorySample() {
 }
 
 func (g *testGame) Update() error {
+	domain.UpdateCardImages()
 	ui.UpdatePointer()
 	g.frames++
 	if g.maxFrames > 0 && g.frames > g.maxFrames {

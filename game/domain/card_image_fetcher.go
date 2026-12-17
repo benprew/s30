@@ -50,6 +50,7 @@ const (
 )
 
 type artworkEntry struct {
+	views     [len(cardViewSizes)]cardImageView
 	state     artworkState
 	art       Artwork
 	image     *ebiten.Image
@@ -58,7 +59,12 @@ type artworkEntry struct {
 	queueElem *list.Element
 }
 
+type decodedArtwork struct {
+	id  string
+	img *image.RGBA
+}
 type cardImageFetchSession struct {
+	completed     chan decodedArtwork
 	ctx           context.Context
 	cancel        context.CancelFunc
 	queue         list.List
@@ -82,19 +88,19 @@ type CardImageCache struct {
 	client      *http.Client
 	maxWorkers  int
 
-	blankMu       sync.Mutex
-	blankImage    *ebiten.Image
-	labeledBlanks map[string]*ebiten.Image
+	variants   list.List
+	retries    map[string]Artwork
+	blankImage *ebiten.Image
 }
 
 // NewCardImageCache creates an empty card image cache with bounded background workers.
 func NewCardImageCache() *CardImageCache {
 	return &CardImageCache{
-		session:       &cardImageFetchSession{},
-		entries:       make(map[string]*artworkEntry),
-		client:        &http.Client{Timeout: cardImageHTTPTimeout},
-		maxWorkers:    cardImageMaxWorkers,
-		labeledBlanks: make(map[string]*ebiten.Image),
+		session:    &cardImageFetchSession{completed: make(chan decodedArtwork, cardImageMaxWorkers*2)},
+		entries:    make(map[string]*artworkEntry),
+		client:     &http.Client{Timeout: cardImageHTTPTimeout},
+		maxWorkers: cardImageMaxWorkers,
+		retries:    make(map[string]Artwork),
 	}
 }
 
@@ -128,22 +134,23 @@ func (c *CardImageCache) Stats() (cards, labeledPlaceholders int) {
 	for _, entry := range c.entries {
 		if entry.state == artworkReady {
 			cards++
+		} else if entry.hasViews() {
+			labeledPlaceholders++
 		}
 	}
 	c.mu.RUnlock()
-
-	c.blankMu.Lock()
-	labeledPlaceholders = len(c.labeledBlanks)
-	c.blankMu.Unlock()
 	return cards, labeledPlaceholders
+}
+
+func prepareArtwork(src image.Image) *image.RGBA {
+	dst := image.NewRGBA(image.Rect(0, 0, CardFullWidth, CardFullHeight))
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
+	return dst
 }
 
 // Cache stores a decoded image under its artwork ID.
 func (c *CardImageCache) Cache(id string, img image.Image) {
-	if img.Bounds().Dx() != CardFullWidth {
-		img = resizeToWidth(img, CardFullWidth)
-	}
-	ebitenImg := ebiten.NewImageFromImage(img)
+	ebitenImg := prepareArtwork(img)
 	c.mu.Lock()
 	c.setReadyLocked(id, ebitenImg, true)
 	c.mu.Unlock()
@@ -163,8 +170,11 @@ func (c *CardImageCache) EnqueuePriority(arts ...Artwork) {
 func (c *CardImageCache) Clear() {
 	c.mu.Lock()
 	old := c.session
-	c.session = &cardImageFetchSession{}
+	c.session = &cardImageFetchSession{completed: make(chan decodedArtwork, cardImageMaxWorkers*2)}
 	clear(c.entries)
+	clear(c.retries)
+	c.variants.Init()
+	c.blankImage = nil
 	old.queue.Init()
 	cancel := old.cancel
 	c.mu.Unlock()
@@ -173,11 +183,6 @@ func (c *CardImageCache) Clear() {
 		cancel()
 	}
 
-	c.blankMu.Lock()
-	c.blankImage = nil
-	clear(c.labeledBlanks)
-	c.blankMu.Unlock()
-	clearCardImageVariants()
 }
 
 // IndexEmbeddedArchive prepares the embedded archive so the game can read each image when necessary.
@@ -242,8 +247,13 @@ func (c *CardImageCache) enqueue(priority bool, arts []Artwork) {
 	if len(arts) == 0 {
 		return
 	}
-	now := time.Now()
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.enqueueLocked(priority, arts)
+}
+
+func (c *CardImageCache) enqueueLocked(priority bool, arts []Artwork) {
+	now := time.Now()
 	session := c.session
 	for _, art := range arts {
 		entry := c.entries[art.ID]
@@ -265,6 +275,7 @@ func (c *CardImageCache) enqueue(priority bool, arts []Artwork) {
 			entry = &artworkEntry{}
 			c.entries[art.ID] = entry
 		}
+		delete(c.retries, art.ID)
 		entry.state = artworkQueued
 		entry.art = art
 		if priority {
@@ -279,7 +290,6 @@ func (c *CardImageCache) enqueue(priority bool, arts []Artwork) {
 		session.activeWorkers += spawn
 		ctx = session.context()
 	}
-	c.mu.Unlock()
 
 	for range spawn {
 		go c.runWorker(session, ctx)
@@ -299,7 +309,6 @@ func (c *CardImageCache) runWorker(session *cardImageFetchSession, ctx context.C
 		entry.queueElem = nil
 		entry.state = artworkFetching
 		art := entry.art
-		entry.art = Artwork{}
 		c.mu.Unlock()
 
 		c.fetchAndCache(session, ctx, art)
@@ -331,38 +340,59 @@ func (c *CardImageCache) cacheForSession(session *cardImageFetchSession, id stri
 	if !c.isCurrentSession(session) {
 		return
 	}
-	if img.Bounds().Dx() != CardFullWidth {
-		img = resizeToWidth(img, CardFullWidth)
+	c.mu.Lock()
+	ctx := session.context()
+	c.mu.Unlock()
+	result := decodedArtwork{id, prepareArtwork(img)}
+	select {
+	case session.completed <- result:
+	case <-ctx.Done():
 	}
-	c.storeForSession(session, id, ebiten.NewImageFromImage(img))
 }
 
-func (c *CardImageCache) storeForSession(session *cardImageFetchSession, id string, img *ebiten.Image) {
+// UpdateCardImages applies completed work on the game thread.
+func UpdateCardImages() { defaultCardImageCache.Update() }
+
+// Update refreshes live images and retries failed requests while a screen holds a view.
+func (c *CardImageCache) Update() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.session != session {
-		return
+	for range len(c.session.completed) {
+		result := <-c.session.completed
+		c.setReadyLocked(result.id, result.img, false)
 	}
-	c.setReadyLocked(id, img, false)
+	now := time.Now()
+	for id, art := range c.retries {
+		entry := c.entries[id]
+		if now.Before(entry.nextRetry) {
+			continue
+		}
+		delete(c.retries, id)
+		if entry.hasViews() {
+			c.enqueueLocked(true, []Artwork{art})
+		}
+	}
 }
 
-func (c *CardImageCache) setReadyLocked(id string, img *ebiten.Image, overwrite bool) {
-	if entry := c.entries[id]; entry != nil {
-		if !overwrite && entry.state == artworkReady {
-			return
-		}
-		if entry.queueElem != nil {
-			c.session.queue.Remove(entry.queueElem)
-			entry.queueElem = nil
-		}
-		entry.state = artworkReady
-		entry.art = Artwork{}
-		entry.image = img
-		entry.attempts = 0
-		entry.nextRetry = time.Time{}
+func (c *CardImageCache) setReadyLocked(id string, img *image.RGBA, overwrite bool) {
+	entry := c.entries[id]
+	if entry == nil {
+		entry = &artworkEntry{}
+		c.entries[id] = entry
+	}
+	if !overwrite && entry.state == artworkReady {
 		return
 	}
-	c.entries[id] = &artworkEntry{state: artworkReady, image: img}
+	if entry.queueElem != nil {
+		c.session.queue.Remove(entry.queueElem)
+		entry.queueElem = nil
+	}
+	delete(c.retries, id)
+	entry.state = artworkReady
+	entry.art = Artwork{}
+	entry.attempts = 0
+	entry.nextRetry = time.Time{}
+	c.publish(entry, img)
 }
 
 func (c *CardImageCache) markUnavailableForSession(session *cardImageFetchSession, id string) {
@@ -408,6 +438,7 @@ func (c *CardImageCache) recordTransientFailure(session *cardImageFetchSession, 
 		entry.queueElem = nil
 	}
 	entry.state = artworkFailed
+	c.retries[id] = entry.art
 	entry.art = Artwork{}
 	entry.attempts++
 	shift := min(entry.attempts-1, 4)
@@ -512,18 +543,9 @@ func (c *CardImageCache) blankLocked() *ebiten.Image {
 	return c.blankImage
 }
 
-func (c *CardImageCache) labeledBlank(name string) *ebiten.Image {
-	c.blankMu.Lock()
-	defer c.blankMu.Unlock()
-	if cached, ok := c.labeledBlanks[name]; ok {
-		return cached
-	}
-
-	base := c.blankLocked()
-	bounds := base.Bounds()
-	img := ebiten.NewImage(bounds.Dx(), bounds.Dy())
-	img.DrawImage(base, nil)
-
+func (c *CardImageCache) drawPlaceholder(img *ebiten.Image, name string, view CardView) {
+	drawCardView(img, c.blankLocked(), view)
+	bounds := img.Bounds()
 	face := &text.GoTextFace{Source: fonts.MtgFont, Size: 14}
 	w, h := text.Measure(name, face, 0)
 
@@ -535,8 +557,6 @@ func (c *CardImageCache) labeledBlank(name string) *ebiten.Image {
 	opts.ColorScale.ScaleWithColor(color.Black)
 	text.Draw(img, name, face, &opts)
 
-	c.labeledBlanks[name] = img
-	return img
 }
 
 func (c *CardImageCache) loadArchive(data []byte) (int, error) {
@@ -647,10 +667,6 @@ func resizeToWidthWithInterpolator(src image.Image, targetWidth int, scaler draw
 	dst := image.NewRGBA(image.Rect(0, 0, targetWidth, targetHeight))
 	scaler.Scale(dst, dst.Bounds(), src, bounds, draw.Over, nil)
 	return dst
-}
-
-func resizeToWidth(src image.Image, targetWidth int) image.Image {
-	return resizeToWidthWithInterpolator(src, targetWidth, draw.ApproxBiLinear)
 }
 
 func cardIDFromImageFilename(name string) (string, bool) {

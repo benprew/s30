@@ -18,13 +18,9 @@ import (
 	"time"
 
 	"github.com/benprew/s30/game/ui/fonts"
-	"github.com/hajimehoshi/ebiten/v2"
+
 	"golang.org/x/image/draw"
 )
-
-func labeledBlankCard(name string) *ebiten.Image {
-	return defaultCardImageCache.labeledBlank(name)
-}
 
 func loadCardImagesFromArchive(data []byte) (int, error) {
 	return defaultCardImageCache.loadArchive(data)
@@ -32,6 +28,7 @@ func loadCardImagesFromArchive(data []byte) (int, error) {
 
 func fetchAndCacheArtwork(card Artwork) {
 	defaultCardImageCache.fetchAndCache(defaultCardImageCache.currentSession(), context.Background(), card)
+	UpdateCardImages()
 }
 
 func (c *CardImageCache) setInFlightForTest(id string, active bool) {
@@ -133,6 +130,7 @@ func TestEnqueueCardImagesFetchesRequestedCards(t *testing.T) {
 		t.Cleanup(ClearCardImageCache)
 		EnqueueCardImages(priority)
 		synctest.Wait()
+		UpdateCardImages()
 
 		if requests.Load() != 2 {
 			t.Fatalf("HTTP requests = %d, want 2", requests.Load())
@@ -297,8 +295,10 @@ func TestEnqueueCardImagesCancelsOnCacheClear(t *testing.T) {
 		t.Cleanup(ClearCardImageCache)
 		EnqueueCardImages(priority)
 		synctest.Wait()
+		UpdateCardImages()
 		ClearCardImageCache()
 		synctest.Wait()
+		UpdateCardImages()
 	})
 
 	if canceled.Load() == 0 {
@@ -334,12 +334,14 @@ func TestEnqueueAndOnDemandFetchDeduplicateRequests(t *testing.T) {
 
 			EnqueueCardImages([]Artwork{art})
 			synctest.Wait()
+			UpdateCardImages()
 
 			if _, err := art.CardImage(CardViewFull); err != nil {
 				t.Fatalf("CardImage() error = %v", err)
 			}
 			close(release)
 			synctest.Wait()
+			UpdateCardImages()
 
 			if got := requests.Load(); got != 1 {
 				t.Fatalf("HTTP requests = %d, want 1", got)
@@ -373,10 +375,12 @@ func TestEnqueueAndOnDemandFetchDeduplicateRequests(t *testing.T) {
 				t.Fatalf("CardImage() error = %v", err)
 			}
 			synctest.Wait()
+			UpdateCardImages()
 
 			EnqueueCardImages([]Artwork{art})
 			close(release)
 			synctest.Wait()
+			UpdateCardImages()
 
 			if got := requests.Load(); got != 1 {
 				t.Fatalf("HTTP requests = %d, want 1", got)
@@ -459,6 +463,7 @@ func TestEnqueueCardImagesImmediateClearCancels(t *testing.T) {
 		EnqueueCardImages([]Artwork{art})
 		ClearCardImageCache()
 		synctest.Wait()
+		UpdateCardImages()
 	})
 
 	if cards, _ := CardImageCacheStats(); cards != 0 {
@@ -494,6 +499,7 @@ func TestTransientHTTPFailureRetriesAndDoesNotCacheBlank(t *testing.T) {
 			t.Fatalf("first CardImage() error = %v", err)
 		}
 		synctest.Wait()
+		UpdateCardImages()
 
 		if art.ImageLoaded() {
 			t.Fatal("transient HTTP 503 must not permanently cache a blank card")
@@ -507,6 +513,7 @@ func TestTransientHTTPFailureRetriesAndDoesNotCacheBlank(t *testing.T) {
 			t.Fatalf("second CardImage() error = %v", err)
 		}
 		synctest.Wait()
+		UpdateCardImages()
 		if attempts.Load() != 1 {
 			t.Fatalf("attempts during backoff = %d, want 1", attempts.Load())
 		}
@@ -517,6 +524,7 @@ func TestTransientHTTPFailureRetriesAndDoesNotCacheBlank(t *testing.T) {
 			t.Fatalf("retry CardImage() error = %v", err)
 		}
 		synctest.Wait()
+		UpdateCardImages()
 		if attempts.Load() != 2 {
 			t.Fatalf("attempts after backoff = %d, want 2", attempts.Load())
 		}
@@ -550,10 +558,12 @@ func TestTransientHTTPFailurePreservesExponentialBackoff(t *testing.T) {
 		t.Cleanup(ClearCardImageCache)
 		EnqueueCardImages([]Artwork{art})
 		synctest.Wait()
+		UpdateCardImages()
 
 		time.Sleep(cardImageRetryBase)
 		EnqueueCardImages([]Artwork{art})
 		synctest.Wait()
+		UpdateCardImages()
 		if attempts.Load() != 2 {
 			t.Fatalf("attempts after first backoff = %d, want 2", attempts.Load())
 		}
@@ -562,6 +572,7 @@ func TestTransientHTTPFailurePreservesExponentialBackoff(t *testing.T) {
 		time.Sleep(cardImageRetryBase)
 		EnqueueCardImages([]Artwork{art})
 		synctest.Wait()
+		UpdateCardImages()
 		if attempts.Load() != 2 {
 			t.Fatalf("attempts during doubled backoff = %d, want 2", attempts.Load())
 		}
@@ -569,6 +580,7 @@ func TestTransientHTTPFailurePreservesExponentialBackoff(t *testing.T) {
 		time.Sleep(cardImageRetryBase)
 		EnqueueCardImages([]Artwork{art})
 		synctest.Wait()
+		UpdateCardImages()
 		if attempts.Load() != 3 {
 			t.Fatalf("attempts after doubled backoff = %d, want 3", attempts.Load())
 		}
@@ -605,10 +617,12 @@ func TestCacheRemovesQueuedArtworkFromQueue(t *testing.T) {
 
 		EnqueueCardImages(arts)
 		synctest.Wait()
+		UpdateCardImages()
 
 		CacheCardImage("queued-direct-cache", solidCardImage(color.RGBA{G: 0xff, A: 0xff}))
 		close(release)
 		synctest.Wait()
+		UpdateCardImages()
 
 		if fetchedQueued.Load() {
 			t.Fatal("directly cached artwork was still fetched from the queue")
@@ -654,7 +668,7 @@ func TestPermanentHTTP404MarksUnavailableWithoutWorkerPlaceholder(t *testing.T) 
 	if err != nil {
 		t.Fatalf("CardImage() error = %v", err)
 	}
-	if got != labeledBlankCard(art.CardName) {
+	if _, blanks := CardImageCacheStats(); got == nil || blanks != 1 {
 		t.Fatal("expected UI CardImage() to return labeledBlankCard for unavailable artwork")
 	}
 	if attempts.Load() != 1 {
@@ -685,10 +699,12 @@ func TestStale404AfterClearDoesNotPopulatePlaceholdersOrUnavailable(t *testing.T
 		}
 		EnqueueCardImages([]Artwork{art})
 		synctest.Wait()
+		UpdateCardImages()
 
 		ClearCardImageCache()
 		close(release)
 		synctest.Wait()
+		UpdateCardImages()
 
 		cards, blanks := CardImageCacheStats()
 		if cards != 0 || blanks != 0 {
@@ -1000,4 +1016,36 @@ func generateTestCardImage(w, h int) *image.RGBA {
 		}
 	}
 	return img
+}
+
+func TestCardImageRetriesWhileButtonHoldsImage(t *testing.T) {
+	var requests atomic.Int32
+	withCardImageTransport(t, func(*http.Request) (*http.Response, error) {
+		if requests.Add(1) == 1 {
+			return &http.Response{StatusCode: 503, Body: http.NoBody}, nil
+		}
+		return jpegHTTPResponse(t, color.RGBA{R: 255, A: 255}), nil
+	})
+	synctest.Test(t, func(t *testing.T) {
+		ClearCardImageCache()
+		defer ClearCardImageCache()
+		art := Artwork{ID: "held", CardName: "Held", PngURL: "https://example.test/held"}
+		held, err := art.CardImage(CardViewFull)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if held.Bounds().Size() != image.Pt(CardFullWidth, CardFullHeight) {
+			t.Errorf("placeholder size %v", held.Bounds())
+		}
+		synctest.Wait()
+		UpdateCardImages()
+		time.Sleep(cardImageRetryBase)
+		UpdateCardImages()
+		synctest.Wait()
+		UpdateCardImages()
+		got, ready := defaultCardImageCache.Get(art.ID)
+		if !ready || got != held || requests.Load() != 2 {
+			t.Fatalf("ready=%v shared=%v requests=%d", ready, held == got, requests.Load())
+		}
+	})
 }

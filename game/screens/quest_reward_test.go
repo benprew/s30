@@ -78,8 +78,8 @@ func TestQuestRewardRefreshesArtAcrossPages(t *testing.T) {
 	}
 	domain.CacheCardImage(owned.ArtworkID(), image.NewRGBA(image.Rect(0, 0, 245, 342)))
 	want, _ := owned.CardImage(domain.CardViewFullMini)
-	if want == old {
-		t.Fatal("test did not replace the source image")
+	if want != old {
+		t.Fatal("reward lost its shared image")
 	}
 	for _, page := range s.rewards {
 		for i := range page.cards {

@@ -18,8 +18,8 @@ func TestCardPreviewRefreshesWithoutChangingSelection(t *testing.T) {
 	initial := s.previewImage()
 	domain.CacheCardImage(card.DefaultArtwork().ID, image.NewRGBA(image.Rect(0, 0, 245, 342)))
 	expected, _ := card.CardImage(domain.CardViewFull)
-	if got := s.previewImage(); got == initial || got != expected {
-		t.Fatal("preview retained old image")
+	if got := s.previewImage(); got != initial || got != expected {
+		t.Fatal("preview lost its image reference")
 	}
 	if s.preview.Card != card || s.preview.Permanent != perm {
 		t.Fatal("preview lost card or permanent state")
@@ -39,8 +39,8 @@ func TestMulliganPreviewRefreshesWhileHoveringSameCard(t *testing.T) {
 	domain.CacheCardImage(card.DefaultArtwork().ID, image.NewRGBA(image.Rect(0, 0, 245, 342)))
 	s.updateMulliganPreview(rects, point.X, point.Y)
 	expected, _ := card.CardImage(domain.CardViewFull)
-	if s.mulliganPreviewImg == initial || s.mulliganPreviewImg != expected {
-		t.Fatal("mulligan preview retained old image")
+	if s.mulliganPreviewImg != initial || s.mulliganPreviewImg != expected {
+		t.Fatal("mulligan preview lost its image reference")
 	}
 }
 

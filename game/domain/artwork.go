@@ -41,7 +41,7 @@ func (a Artwork) ImageLoaded() bool {
 
 // CardImage returns the shared image for this printing and view.
 func (a Artwork) CardImage(view CardView) (*ebiten.Image, error) {
-	return a.imageFrom(nil, view)
+	return defaultCardImageCache.view(a, view)
 }
 
 // ArtworkJSON describes one printing without adding another rules definition.

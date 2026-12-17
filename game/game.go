@@ -361,6 +361,7 @@ func (g *Game) Update() error {
 		}
 	}()
 
+	domain.UpdateCardImages()
 	if ebiten.IsWindowBeingClosed() {
 		if g.player != nil {
 			if err := g.SaveGame(); err != nil {

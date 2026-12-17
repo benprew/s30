@@ -28,6 +28,7 @@ type arenaGame struct {
 }
 
 func (g *arenaGame) Update() error {
+	domain.UpdateCardImages()
 	g.updatePointer()
 	current := g.screens[g.current]
 	next, screen, err := current.Update(arenaScreenWidth, arenaScreenHeight, 1)

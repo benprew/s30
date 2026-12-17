@@ -17,17 +17,16 @@ import (
 )
 
 type BuyCardsScreen struct {
-	Buttons          []*elements.Button
-	PurchaseButtons  []*elements.Button
-	City             *domain.City
-	Player           *domain.Player
-	BgImage          *ebiten.Image
-	ScreenTitle      *ebiten.Image
-	CardFrame        *ebiten.Image
-	PreviewIdx       int    // -1 if not previewing, else index into CardsForSale
-	ErrorMsg         string // error message to display (e.g. not enough money)
-	cardPlaceholders map[int]bool
-	W, H             int // Screen Width/Height used for making card buttons
+	Buttons         []*elements.Button
+	PurchaseButtons []*elements.Button
+	City            *domain.City
+	Player          *domain.Player
+	BgImage         *ebiten.Image
+	ScreenTitle     *ebiten.Image
+	CardFrame       *ebiten.Image
+	PreviewIdx      int    // -1 if not previewing, else index into CardsForSale
+	ErrorMsg        string // error message to display (e.g. not enough money)
+	W, H            int    // Screen Width/Height used for making card buttons
 }
 
 func (s *BuyCardsScreen) IsFramed() bool {
@@ -72,7 +71,7 @@ func NewBuyCardsScreen(city *domain.City, player *domain.Player, W, H int) *BuyC
 		W:           W,
 		H:           H,
 	}
-	screen.Buttons, screen.cardPlaceholders = screen.mkCardButtons()
+	screen.Buttons = screen.mkCardButtons()
 	screen.PurchaseButtons = mkPurchaseButtons()
 	return screen
 }
@@ -153,7 +152,6 @@ func (s *BuyCardsScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
 }
 
 func (s *BuyCardsScreen) Update(W, H int, scale float64) (screenui.ScreenName, screenui.Screen, error) {
-	s.updateCardArt()
 
 	options := &ebiten.DrawImageOptions{}
 
@@ -221,28 +219,6 @@ func (s *BuyCardsScreen) Update(W, H int, scale float64) (screenui.ScreenName, s
 	return screenui.BuyCardsScr, nil, nil
 }
 
-func (s *BuyCardsScreen) updateCardArt() {
-	if len(s.cardPlaceholders) == 0 {
-		return
-	}
-	for i, card := range s.City.CardsForSale {
-		if s.cardPlaceholders[i] && card.ImageLoaded() {
-			cardUpperImg, err := card.CardImage(domain.CardViewArtMini)
-			if err != nil || cardUpperImg == nil {
-				continue
-			}
-			cardBtnID := fmt.Sprintf("card_%d", i)
-			for _, b := range s.Buttons {
-				if b.ID == cardBtnID {
-					b.SetImage(cardUpperImg, 1)
-					delete(s.cardPlaceholders, i)
-					break
-				}
-			}
-		}
-	}
-}
-
 func (s *BuyCardsScreen) dismissPreview() {
 	s.ErrorMsg = ""
 	s.PreviewIdx = -1
@@ -274,7 +250,7 @@ func (s *BuyCardsScreen) buyCard() {
 			am.PlaySFX(gameaudio.SFXTreasure)
 		}
 		s.City.CardsForSale = append(s.City.CardsForSale[:s.PreviewIdx], s.City.CardsForSale[s.PreviewIdx+1:]...)
-		s.Buttons, s.cardPlaceholders = s.mkCardButtons()
+		s.Buttons = s.mkCardButtons()
 		s.PreviewIdx = -1
 	} else {
 		s.ErrorMsg = "Not enough money!"
@@ -289,14 +265,14 @@ func (s *BuyCardsScreen) resetCards() {
 			am.PlaySFX(gameaudio.SFXTreasure)
 		}
 		s.City.CardsForSale = domain.MkCards()
-		s.Buttons, s.cardPlaceholders = s.mkCardButtons()
+		s.Buttons = s.mkCardButtons()
 		s.PreviewIdx = -1
 	} else {
 		s.ErrorMsg = "Not enough money!"
 	}
 }
 
-func (s *BuyCardsScreen) mkCardButtons() ([]*elements.Button, map[int]bool) {
+func (s *BuyCardsScreen) mkCardButtons() []*elements.Button {
 	sprite, err := imageutil.LoadAssetButtonMap(assets.PathBuyCardsSprite, assets.PathBuyCardsSpriteMap)
 	if err != nil {
 		panic(fmt.Sprintf("Unable to load BuyCards button map: %s", err))
@@ -306,13 +282,8 @@ func (s *BuyCardsScreen) mkCardButtons() ([]*elements.Button, map[int]bool) {
 		Size:   24,
 	}
 
-	placeholders := make(map[int]bool)
 	cards := make([]*elements.Button, 0)
 	for i, card := range s.City.CardsForSale {
-		if !card.ImageLoaded() {
-			placeholders[i] = true
-		}
-
 		cardUpperImg, err := card.CardImage(domain.CardViewArtMini)
 		if err != nil {
 			fmt.Printf("WARN: Unable to load card image for %s: %v\n", card.Name(), err)
@@ -376,7 +347,7 @@ func (s *BuyCardsScreen) mkCardButtons() ([]*elements.Button, map[int]bool) {
 	buttons := []*elements.Button{rerollBtn, doneBtn}
 	buttons = append(buttons, cards...)
 
-	return buttons, placeholders
+	return buttons
 }
 
 func mkPurchaseButtons() []*elements.Button {

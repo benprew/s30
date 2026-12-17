@@ -65,7 +65,7 @@ func TestReloadCardImagesFromDirAndZip(t *testing.T) {
 		bear.DefaultArtwork().ID + ".png": makeCardPNG(t, 245, 342, color.RGBA{G: 200, A: 255}),
 	})
 	modFS := fstest.MapFS{
-		assets.PathCardImagesZip:                  {Data: zipBytes},
+		assets.PathCardImagesZip:                     {Data: zipBytes},
 		assets.DirCardImages + "/lightning-bolt.png": {Data: makeCardPNG(t, 245, 342, color.RGBA{R: 220, A: 255})},
 	}
 	assets.SetActiveFS(assets.NewLayeredFS(assets.Layer{FS: modFS}, assets.Layer{FS: assets.BaseFS()}))
@@ -89,7 +89,7 @@ func TestReloadCardImagesFromDirAndZip(t *testing.T) {
 	}
 
 	// Clearing resets all caches including labeled blanks and blankCardImage.
-	_ = labeledBlankCard("Test Token")
+	_, _ = (Artwork{ID: "token", CardName: "Test Token"}).CardImage(CardViewFull)
 	ClearCardImageCache()
 	cards, blanks := CardImageCacheStats()
 	if cards != 0 || blanks != 0 {
@@ -173,7 +173,7 @@ func TestReloadCardImagesModZipPrecedenceAndRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CardImage() error = %v", err)
 	}
-	if img != labeledBlankCard(art.CardName) {
+	if _, blanks := CardImageCacheStats(); img == nil || blanks != 1 {
 		t.Fatal("expected labeled blank fallback when embedded zip is hidden and URL is empty")
 	}
 }
@@ -194,6 +194,7 @@ func TestCardImageCacheSessionDropsStaleStore(t *testing.T) {
 
 	curSession := defaultCardImageCache.currentSession()
 	defaultCardImageCache.cacheForSession(curSession, "fresh-card-id", img)
+	UpdateCardImages()
 	if _, ok := defaultCardImageCache.Get("fresh-card-id"); !ok {
 		t.Fatal("current session image should be stored")
 	}

@@ -4,104 +4,107 @@ import (
 	"container/list"
 	"fmt"
 	"image"
-	"sync"
+	"weak"
 
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
 const cardImageVariantLimit = 1024
 
-type cardImageVariantKey struct {
-	id   string
-	name string
-	view CardView
+var cardViewSizes = [...]image.Point{
+	CardViewFull:     {X: CardFullWidth, Y: CardFullHeight},
+	CardViewArtOnly:  {X: CardArtWidth, Y: CardArtHeight},
+	CardViewFullMini: {X: CardFullMiniWidth, Y: CardFullMiniHeight},
+	CardViewArtMini:  {X: CardArtMiniWidth, Y: CardArtMiniHeight},
 }
 
-type cardImageVariant struct {
-	key    cardImageVariantKey
-	source *ebiten.Image
-	image  *ebiten.Image
+// A screen can keep a view after eviction. Keep a weak reference so that
+// the cache can update the view without extending its lifetime.
+type cardImageView struct {
+	live    weak.Pointer[ebiten.Image]
+	element *list.Element
 }
 
-var cardImageVariants = struct {
-	sync.Mutex
-	entries map[cardImageVariantKey]*list.Element
-	order   list.List
-}{entries: make(map[cardImageVariantKey]*list.Element)}
+type retainedView struct {
+	slot  *cardImageView
+	image *ebiten.Image
+}
 
-// CardImage returns a shared image in one of the four display formats.
-// Callers must not change the returned image.
+func (c *CardImageCache) retainVariant(slot *cardImageView, img *ebiten.Image) {
+	if slot.element != nil {
+		c.variants.MoveToFront(slot.element)
+		return
+	}
+	slot.element = c.variants.PushFront(retainedView{slot, img})
+	if c.variants.Len() > cardImageVariantLimit {
+		oldest := c.variants.Remove(c.variants.Back()).(retainedView)
+		oldest.slot.element = nil
+	}
+}
+
+func (e *artworkEntry) hasViews() bool {
+	for i := range e.views {
+		if e.views[i].live.Value() != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// CardImage returns a shared image. The cache updates its pixels when the artwork arrives.
 func (card *Card) CardImage(view CardView) (*ebiten.Image, error) {
 	return card.DefaultArtwork().CardImage(view)
 }
 
-// cardImageFrom derives a display format from one source image. Variants are
-// cached under artID rather than the card's ID so that two sources for the
-// same card and view - its printed art and a player's alternate art -
-// cannot collide in the cache. A nil source means the card's own art, resolved
-// only once the view is known to be valid.
-func (card *Card) cardImageFrom(source *ebiten.Image, artID string, view CardView) (*ebiten.Image, error) {
-	art := card.DefaultArtwork()
-	art.ID = artID
-	return art.imageFrom(source, view)
-}
-
-func (art Artwork) imageFrom(source *ebiten.Image, view CardView) (*ebiten.Image, error) {
-	var width, height int
-	switch view {
-	case CardViewFull:
-		if source == nil {
-			return art.fullCardImage(), nil
-		}
-		return source, nil
-	case CardViewFullMini:
-		width, height = CardFullMiniWidth, CardFullMiniHeight
-	case CardViewArtOnly:
-		width, height = CardArtWidth, CardArtHeight
-	case CardViewArtMini:
-		width, height = CardArtMiniWidth, CardArtMiniHeight
-	default:
+func (c *CardImageCache) view(art Artwork, view CardView) (*ebiten.Image, error) {
+	if view < 0 || int(view) >= len(cardViewSizes) {
 		return nil, fmt.Errorf("unknown card view: %d", view)
 	}
-	if source == nil {
-		source = art.fullCardImage()
-	}
-	key := cardImageVariantKey{id: art.ID, name: art.CardName, view: view}
-	cardImageVariants.Lock()
-	defer cardImageVariants.Unlock()
-	if element := cardImageVariants.entries[key]; element != nil {
-		entry := element.Value.(cardImageVariant)
-		if entry.source == source {
-			cardImageVariants.order.MoveToFront(element)
-			return entry.image, nil
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.enqueueLocked(true, []Artwork{art})
+	entry := c.entries[art.ID]
+	slot := &entry.views[view]
+	img := slot.live.Value()
+	if img == nil {
+		size := cardViewSizes[view]
+		img = ebiten.NewImage(size.X, size.Y)
+		slot.live = weak.Make(img)
+		if entry.image != nil {
+			drawCardView(img, entry.image, view)
+		} else {
+			c.drawPlaceholder(img, art.CardName, view)
 		}
-		cardImageVariants.order.Remove(element)
-		delete(cardImageVariants.entries, key)
 	}
-	img := source
-	if view == CardViewArtOnly || view == CardViewArtMini {
-		img = source.SubImage(image.Rect(0, 0, source.Bounds().Dx(), cardSourceArtHeight)).(*ebiten.Image)
-	}
-	scaled := ebiten.NewImage(width, height)
-	opts := &ebiten.DrawImageOptions{}
-	opts.GeoM.Scale(float64(width)/float64(img.Bounds().Dx()), float64(height)/float64(img.Bounds().Dy()))
-	opts.Filter = ebiten.FilterLinear
-	scaled.DrawImage(img, opts)
-	img = scaled
-
-	element := cardImageVariants.order.PushFront(cardImageVariant{key: key, source: source, image: img})
-	cardImageVariants.entries[key] = element
-	if cardImageVariants.order.Len() > cardImageVariantLimit {
-		oldest := cardImageVariants.order.Back()
-		delete(cardImageVariants.entries, oldest.Value.(cardImageVariant).key)
-		cardImageVariants.order.Remove(oldest)
+	if entry.image != nil && view != CardViewFull {
+		c.retainVariant(slot, img)
 	}
 	return img, nil
 }
 
-func clearCardImageVariants() {
-	cardImageVariants.Lock()
-	defer cardImageVariants.Unlock()
-	clear(cardImageVariants.entries)
-	cardImageVariants.order.Init()
+func drawCardView(dst, src *ebiten.Image, view CardView) {
+	if view == CardViewArtOnly || view == CardViewArtMini {
+		src = src.SubImage(image.Rect(0, 0, src.Bounds().Dx(), cardSourceArtHeight)).(*ebiten.Image)
+	}
+	opts := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear, Blend: ebiten.BlendCopy}
+	opts.GeoM.Scale(float64(dst.Bounds().Dx())/float64(src.Bounds().Dx()), float64(dst.Bounds().Dy())/float64(src.Bounds().Dy()))
+	dst.DrawImage(src, opts)
+}
+
+func (c *CardImageCache) publish(entry *artworkEntry, img *image.RGBA) {
+	full := entry.views[CardViewFull].live.Value()
+	if full == nil {
+		full = ebiten.NewImageFromImage(img)
+		entry.views[CardViewFull].live = weak.Make(full)
+	} else {
+		full.WritePixels(img.Pix)
+	}
+	entry.image = full
+	for view := CardView(1); int(view) < len(entry.views); view++ {
+		slot := &entry.views[view]
+		if dst := slot.live.Value(); dst != nil {
+			drawCardView(dst, full, view)
+			c.retainVariant(slot, dst)
+		}
+	}
 }

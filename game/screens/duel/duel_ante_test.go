@@ -111,8 +111,8 @@ func TestAnteImagesRefreshAfterArtworkArrives(t *testing.T) {
 	domain.CacheCardImage(playerCard.DefaultArtwork().ID, image.NewRGBA(image.Rect(0, 0, 245, 342)))
 	playerImg, enemyImg := s.cardImages()
 	playerArt, _ := playerCard.CardImage(domain.CardViewFullMini)
-	if playerImg == playerPlaceholder || playerImg != playerArt {
-		t.Fatal("player ante retained its placeholder")
+	if playerImg != playerPlaceholder || playerImg != playerArt {
+		t.Fatal("player ante lost its image reference")
 	}
 	if enemyImg != enemyPlaceholder {
 		t.Fatal("enemy placeholder changed before art arrived")
@@ -120,8 +120,8 @@ func TestAnteImagesRefreshAfterArtworkArrives(t *testing.T) {
 	domain.CacheCardImage(enemyCard.DefaultArtwork().ID, image.NewRGBA(image.Rect(0, 0, 245, 342)))
 	playerImg, enemyImg = s.cardImages()
 	enemyArt, _ := enemyCard.CardImage(domain.CardViewFullMini)
-	if enemyImg == enemyPlaceholder || enemyImg != enemyArt {
-		t.Fatal("enemy ante retained its placeholder")
+	if enemyImg != enemyPlaceholder || enemyImg != enemyArt {
+		t.Fatal("enemy ante lost its image reference")
 	}
 	if playerImg != playerArt {
 		t.Fatal("player artwork was recreated")

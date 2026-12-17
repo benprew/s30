@@ -99,7 +99,7 @@ func TestBuyCard_NotEnoughGold(t *testing.T) {
 	}
 }
 
-func TestBuyCardsScreen_ReplacesPlaceholderWhenImageLoads(t *testing.T) {
+func TestBuyCardsScreen_KeepsSharedImageWhenArtLoads(t *testing.T) {
 	domain.ClearCardImageCache()
 	t.Cleanup(domain.ClearCardImageCache)
 
@@ -141,7 +141,6 @@ func TestBuyCardsScreen_ReplacesPlaceholderWhenImageLoads(t *testing.T) {
 		t.Fatal("Expected card image to be loaded")
 	}
 
-	// Update the screen, which should swap the button image
 	_, _, err := screen.Update(1024, 768, 1.0)
 	if err != nil {
 		t.Fatalf("Update failed: %v", err)
@@ -157,8 +156,8 @@ func TestBuyCardsScreen_ReplacesPlaceholderWhenImageLoads(t *testing.T) {
 	if cardBtn.Bounds.Size() != image.Pt(110, 96) {
 		t.Fatalf("shop card size = %v", cardBtn.Bounds.Size())
 	}
-	if cardBtn.Normal == initialNormalImg {
-		t.Errorf("Expected card_0 button image to be replaced after card art loaded")
+	if cardBtn.Normal != initialNormalImg {
+		t.Errorf("Shop replaced the shared image")
 	}
 }
 
