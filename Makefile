@@ -2,10 +2,10 @@ DIST_DIR := dist
 VERSION ?= $(shell git describe --tags --always --dirty)
 UPDATE_PUBLIC_KEY ?=
 VERSION_FLAGS := -ldflags "-X github.com/benprew/s30/game/version.Current=$(VERSION) -X github.com/benprew/s30/game/updates.PublicKey=$(UPDATE_PUBLIC_KEY)"
-GOROOT   := $(shell go env GOROOT)
+GOROOT   = $(shell go env GOROOT)
 
 MKDIR_DIST      := mkdir -p $(DIST_DIR)
-COPY_WEB_ASSETS := cp "$(GOROOT)/lib/wasm/wasm_exec.js" index.html main.html $(DIST_DIR)/
+COPY_WEB_ASSETS = cp "$(GOROOT)/lib/wasm/wasm_exec.js" index.html main.html $(DIST_DIR)/
 RM_DIST         := rm -rf $(DIST_DIR)
 PYTHON          := python3
 
@@ -28,8 +28,8 @@ default: build
 icons:
 	go run ./cmd/app-icons
 
-winres: export GOOS := $(shell go env GOHOSTOS)
-winres: export GOARCH := $(shell go env GOHOSTARCH)
+winres: export GOOS = $(shell go env GOHOSTOS)
+winres: export GOARCH = $(shell go env GOHOSTARCH)
 winres:
 	go generate desktop_icon.go
 
@@ -97,11 +97,12 @@ webdeploy: webbuild
 clean:
 	$(RM_DIST)
 
-APT_DEPS := libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libxxf86vm-dev
-DNF_DEPS := libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel libXxf86vm-devel mesa-libGL-devel alsa-lib-devel
+# Ebitengine loads these libraries at run time.
+APT_DEPS := libx11-6 libgl1 libglx-mesa0 libxcursor1 libxi6 libxinerama1 libxrandr2 libxrender1 libxext6
+DNF_DEPS := libX11 libglvnd-glx mesa-libGL mesa-dri-drivers libXcursor libXi libXinerama libXrandr libXrender libXext alsa-lib
 
 osdeps:
-	sudo apt-get install -y $(APT_DEPS)
+	sudo apt-get satisfy -y $(APT_DEPS) 'libasound2t64 | libasound2'
 
 fedoraosdeps:
 	sudo dnf install -y $(DNF_DEPS)
@@ -109,9 +110,14 @@ fedoraosdeps:
 pydeps:
 	uv sync
 
-builddeps: osdeps pydeps
+builddeps: APT_DEPS += git $(if $(shell command -v go),,golang-go)
+builddeps: osdeps
 
-fedorabuilddeps: fedoraosdeps pydeps
+fedorabuilddeps: DNF_DEPS += git $(if $(shell command -v go),,golang)
+fedorabuilddeps: fedoraosdeps
+
+builddeps fedorabuilddeps:
+	go version
 
 lint:
 	modernize -fix ./...

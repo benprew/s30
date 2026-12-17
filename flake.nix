@@ -9,28 +9,22 @@
   in {
     devShells.${system}.default = pkgs.mkShell {
       packages = with pkgs; [
-        pkg-config
+        git
+        gnumake
         go
-        gcc
+      ];
 
-        libGL
-        libX11
-        libxcursor
-        libxinerama
-        libXrandr
-        libXxf86vm
-        xinput
-        xorg.libXi.dev
-
+      LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (with pkgs; [
         alsa-lib
-
-        imagemagick
-        pngquant
-      ];
-
-      LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
-        pkgs.libglvnd
-      ];
+        libglvnd
+        libx11
+        libxcursor
+        libxext
+        libxi
+        libxinerama
+        libxrandr
+        libxrender
+      ]);
     };
   };
 }
