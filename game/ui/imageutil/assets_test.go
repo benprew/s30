@@ -121,6 +121,18 @@ func TestLoadAssetButtonMap(t *testing.T) {
 	}
 }
 
+func TestDecodeMaskedImageUsesLuminance(t *testing.T) {
+	raw := encodeTestPNG(t, 2, 1, color.RGBA{G: 255, A: 255})
+	img, err := decodeMaskedImage(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := color.NRGBA{G: 255, A: 150}
+	if got := img.NRGBAAt(0, 0); got != want {
+		t.Errorf("green mask gave %v, want %v", got, want)
+	}
+}
+
 func TestLoadAssetMaskedImage(t *testing.T) {
 	t.Cleanup(assets.Reset)
 	t.Cleanup(ResetRegistry)
@@ -160,10 +172,10 @@ func TestLoadAssetMaskedImage(t *testing.T) {
 		t.Fatalf("sprite bounds = %v, want 97x97", img.Bounds())
 	}
 
-	if _, err := LoadMaskedImage(encodeTestPNG(t, 5, 4, color.RGBA{R: 255, A: 255})); err == nil {
+	if _, widthErr := LoadMaskedImage(encodeTestPNG(t, 5, 4, color.RGBA{R: 255, A: 255})); widthErr == nil {
 		t.Fatal("expected error for odd-width masked image")
 	}
-	if _, err := LoadAssetMaskedImage("art/does-not-exist.png"); err == nil {
+	if _, missingErr := LoadAssetMaskedImage("art/does-not-exist.png"); missingErr == nil {
 		t.Fatal("expected error for missing masked asset")
 	}
 

@@ -3160,7 +3160,6 @@ func (s *DuelScreen) drawBattlefield(screen *ebiten.Image, dp *duelPlayer, ps *i
 			}
 
 			s.drawBattlefieldCard(screen, perm, frame)
-
 			s.drawSummoningSickness(screen, perm, pos)
 
 			if perm.IsCreature {
@@ -3226,15 +3225,8 @@ func (s *DuelScreen) drawAbilityIcons(screen *ebiten.Image, perm interactive.Per
 	}
 }
 
-// shouldShowSummoningSickness reports whether perm should display the summoning
-// sickness spiral. mage-go sets AttrSummonSick on all permanents on ETB and
-// leaves it set on creatures with Haste (bypassing it at attack/ability checks).
-func shouldShowSummoningSickness(perm interactive.PermanentState) bool {
-	return perm.IsCreature && perm.SummonSick && !hasKeyword(perm.Keywords, "Haste")
-}
-
 func (s *DuelScreen) summoningSicknessPlacement(perm interactive.PermanentState, pos image.Point) (*ebiten.Image, image.Point, bool) {
-	if s.summonSickIcon == nil || !shouldShowSummoningSickness(perm) {
+	if !perm.SummonSick || s.summonSickIcon == nil {
 		return nil, image.Point{}, false
 	}
 	cardW, cardH := fieldCardSize(perm.Tapped)

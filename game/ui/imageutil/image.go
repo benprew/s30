@@ -51,8 +51,8 @@ func LoadImage(asset []byte) (*ebiten.Image, error) {
 	return result, nil
 }
 
-// LoadMaskedImage decodes a side-by-side [color | mask] sprite asset into a
-// cached image whose alpha channel comes from the right-half mask luminance.
+// LoadMaskedImage uses the luminance of the right half of a sprite
+// as the alpha channel for the left half.
 func LoadMaskedImage(asset []byte) (*ebiten.Image, error) {
 	key := cacheKey(asset, "masked_image")
 	if cached, ok := registryGet(key); ok {
@@ -87,8 +87,8 @@ func decodeMaskedImage(asset []byte) (*image.NRGBA, error) {
 	for y := range height {
 		for x := range w {
 			c := color.NRGBAModel.Convert(src.At(bounds.Min.X+x, bounds.Min.Y+y)).(color.NRGBA)
-			mr, _, _, _ := src.At(bounds.Min.X+w+x, bounds.Min.Y+y).RGBA()
-			c.A = uint8(mr >> 8)
+			mask := src.At(bounds.Min.X+w+x, bounds.Min.Y+y)
+			c.A = color.GrayModel.Convert(mask).(color.Gray).Y
 			out.SetNRGBA(x, y, c)
 		}
 	}
