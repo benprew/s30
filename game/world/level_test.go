@@ -242,3 +242,48 @@ func TestRenderZigzagDrawsAllTerrainBeforeObjects(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectCityBFSDoesNotJumpAcrossWaterChannel(t *testing.T) {
+	t.Run("takes land detour instead of jumping over water row", func(t *testing.T) {
+		level := createTestLevel(5, 5)
+		start := image.Point{X: 2, Y: 1}
+		target := image.Point{X: 2, Y: 3}
+		level.Tile(start).City = &domain.City{}
+		level.Tile(target).City = &domain.City{}
+
+		// For odd row y=1 -> y=3, the two bridging tiles on y=2 are (2,2) and (3,2).
+		level.Tile(image.Point{X: 2, Y: 2}).TerrainType = TerrainWater
+		level.Tile(image.Point{X: 3, Y: 2}).TerrainType = TerrainWater
+
+		path := level.connectCityBFS(start)
+		if len(path) < 2 {
+			t.Fatalf("expected detour path, got %v", path)
+		}
+		for i := 0; i < len(path)-1; i++ {
+			dx := absInt(path[i+1].X - path[i].X)
+			dy := absInt(path[i+1].Y - path[i].Y)
+			if dy > 1 || (dx == 1 && dy == 0) {
+				// Ensure no step jumps directly from (2,1) to (2,3) across water.
+				if (path[i] == start && path[i+1] == target) || (path[i] == target && path[i+1] == start) {
+					t.Fatalf("road jumped directly across water channel: %v", path)
+				}
+			}
+		}
+	})
+
+	t.Run("returns nil instead of panicking for isolated city", func(t *testing.T) {
+		level := createTestLevel(5, 5)
+		start := image.Point{X: 2, Y: 2}
+		level.Tile(start).City = &domain.City{}
+		for _, dir := range Directions[start.Y%2] {
+			if tile := level.Tile(start.Add(dir)); tile != nil {
+				tile.TerrainType = TerrainWater
+			}
+		}
+
+		path := level.connectCityBFS(start)
+		if path != nil {
+			t.Fatalf("expected nil path for isolated city, got %v", path)
+		}
+	})
+}

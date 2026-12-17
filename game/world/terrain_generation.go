@@ -252,6 +252,10 @@ func fillEnclosedWater(bands [][]TerrainBand) {
 	}
 }
 
+func walkableDirections(y int) []image.Point {
+	return Directions[positiveMod(y, 2)][2:8]
+}
+
 func retainMainLandmass(bands [][]TerrainBand) {
 	start, ok := landBandNearestCenter(bands)
 	if !ok {
@@ -262,7 +266,7 @@ func retainMainLandmass(bands [][]TerrainBand) {
 	for len(queue) > 0 {
 		current := queue[0]
 		queue = queue[1:]
-		for _, direction := range Directions[current.Y%2] {
+		for _, direction := range walkableDirections(current.Y) {
 			next := current.Add(direction)
 			if next.Y < 0 || next.Y >= len(bands) || next.X < 0 || next.X >= len(bands[next.Y]) || visited[next] {
 				continue
@@ -336,7 +340,7 @@ func reachableLandBands(bands [][]TerrainBand, start image.Point) int {
 	for len(queue) > 0 {
 		current := queue[0]
 		queue = queue[1:]
-		for _, direction := range Directions[current.Y%2] {
+		for _, direction := range walkableDirections(current.Y) {
 			next := current.Add(direction)
 			if next.Y < 0 || next.Y >= len(bands) || next.X < 0 || next.X >= len(bands[next.Y]) || visited[next] {
 				continue
