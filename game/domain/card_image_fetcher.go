@@ -51,10 +51,10 @@ const (
 )
 
 type artworkEntry struct {
-	views     [len(cardViewSizes)]cardImageView
-	state     artworkState
-	art       Artwork
-	image     *ebiten.Image
+	views [len(cardViewSizes)]cardImageView
+	state artworkState
+	art   Artwork
+
 	attempts  int
 	nextRetry time.Time
 	queueElem *list.Element
@@ -72,18 +72,18 @@ type CardImageCache struct {
 }
 
 type cardImageGeneration struct {
-	mu                  sync.RWMutex
-	completed           chan decodedArtwork
-	ctx                 context.Context
-	cancel              context.CancelFunc
-	queue               list.List
-	activeWorkers       int
-	entries             map[string]*artworkEntry
-	embeddedZip, modZip cardImageArchiveIndex
-	client              *atomic.Pointer[http.Client]
-	variants            list.List
-	retries             map[string]Artwork
-	blankImage          *ebiten.Image
+	mu                           sync.RWMutex
+	completed                    chan decodedArtwork
+	ctx                          context.Context
+	cancel                       context.CancelFunc
+	queue                        list.List
+	activeWorkers                int
+	entries                      map[string]*artworkEntry
+	embeddedZip, modZip          cardImageArchiveIndex
+	client                       *atomic.Pointer[http.Client]
+	full, variants, placeholders imageLRU
+	retries                      map[string]Artwork
+	blankImage                   *ebiten.Image
 }
 
 // NewCardImageCache creates an empty cache with bounded background workers.
@@ -98,9 +98,12 @@ func (c *CardImageCache) newGeneration() *cardImageGeneration {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &cardImageGeneration{
 		ctx: ctx, cancel: cancel, client: &c.client,
-		blankImage: loadCardBlank(),
-		completed:  make(chan decodedArtwork, cardImageMaxWorkers*2),
-		entries:    make(map[string]*artworkEntry), retries: make(map[string]Artwork),
+		blankImage:   loadCardBlank(),
+		full:         imageLRU{limit: cardImageLimit},
+		variants:     imageLRU{limit: cardImageLimit},
+		placeholders: imageLRU{limit: cardImageLimit},
+		completed:    make(chan decodedArtwork, cardImageMaxWorkers*2),
+		entries:      make(map[string]*artworkEntry), retries: make(map[string]Artwork),
 	}
 }
 
@@ -117,19 +120,17 @@ func (c *CardImageCache) Get(id string) (*ebiten.Image, bool) {
 }
 
 func (c *cardImageGeneration) lookup(id string) (img *ebiten.Image, resolved bool) {
-	c.mu.RLock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	entry := c.entries[id]
-	if entry != nil {
-		switch entry.state {
-		case artworkReady:
-			img = entry.image
-			resolved = img != nil
-		case artworkUnavailable:
-			resolved = true
-		}
+	if entry == nil {
+		return nil, false
 	}
-	c.mu.RUnlock()
-	return img, resolved
+	if slot := &entry.views[CardViewFull]; slot.ready && slot.element != nil {
+		c.full.MoveToFront(slot.element)
+		return slot.element.Value.(retainedView).image, true
+	}
+	return nil, entry.state == artworkUnavailable
 }
 
 // Stats counts cached artwork images and generated placeholders.
@@ -137,15 +138,8 @@ func (c *CardImageCache) Stats() (cards, labeledPlaceholders int) { return c.act
 
 func (c *cardImageGeneration) stats() (cards, labeledPlaceholders int) {
 	c.mu.RLock()
-	for _, entry := range c.entries {
-		if entry.state == artworkReady {
-			cards++
-		} else if entry.hasViews() {
-			labeledPlaceholders++
-		}
-	}
-	c.mu.RUnlock()
-	return cards, labeledPlaceholders
+	defer c.mu.RUnlock()
+	return c.full.Len(), c.placeholders.Len()
 }
 
 func prepareArtwork(src image.Image) *image.RGBA {
@@ -245,7 +239,12 @@ func (c *cardImageGeneration) enqueueLocked(priority bool, arts []Artwork) {
 		entry := c.entries[art.ID]
 		if entry != nil {
 			switch entry.state {
-			case artworkReady, artworkFetching, artworkUnavailable:
+			case artworkReady:
+				if element := entry.views[CardViewFull].element; element != nil {
+					c.full.MoveToFront(element)
+					continue
+				}
+			case artworkFetching, artworkUnavailable:
 				continue
 			case artworkQueued:
 				if priority && entry.queueElem != nil {
@@ -389,6 +388,7 @@ func (c *cardImageGeneration) recordTransientFailure(id string) {
 		c.queue.Remove(entry.queueElem)
 		entry.queueElem = nil
 	}
+	c.releasePlaceholders(entry)
 	entry.state = artworkFailed
 	c.retries[id] = entry.art
 	entry.art = Artwork{}

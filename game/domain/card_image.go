@@ -9,7 +9,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
-const cardImageVariantLimit = 1024
+const cardImageLimit = 512
 
 var cardViewSizes = [...]image.Point{
 	CardViewFull:     {X: CardFullWidth, Y: CardFullHeight},
@@ -23,6 +23,7 @@ var cardViewSizes = [...]image.Point{
 type cardImageView struct {
 	live    weak.Pointer[ebiten.Image]
 	element *list.Element
+	ready   bool
 }
 
 type retainedView struct {
@@ -30,15 +31,39 @@ type retainedView struct {
 	image *ebiten.Image
 }
 
-func (c *cardImageGeneration) retainVariant(slot *cardImageView, img *ebiten.Image) {
+type imageLRU struct {
+	list.List
+	limit int
+}
+
+func (l *imageLRU) retain(slot *cardImageView, img *ebiten.Image) {
 	if slot.element != nil {
-		c.variants.MoveToFront(slot.element)
+		l.MoveToFront(slot.element)
 		return
 	}
-	slot.element = c.variants.PushFront(retainedView{slot, img})
-	if c.variants.Len() > cardImageVariantLimit {
-		oldest := c.variants.Remove(c.variants.Back()).(retainedView)
+	slot.element = l.PushFront(retainedView{slot, img})
+	if l.Len() > l.limit {
+		oldest := l.Remove(l.Back()).(retainedView)
 		oldest.slot.element = nil
+	}
+}
+
+func (c *cardImageGeneration) releasePlaceholders(entry *artworkEntry) {
+	for i := range entry.views {
+		slot := &entry.views[i]
+		if !slot.ready && slot.element != nil {
+			c.placeholders.Remove(slot.element)
+			slot.element = nil
+		}
+	}
+}
+
+func (c *cardImageGeneration) retainArt(slot *cardImageView, img *ebiten.Image, view CardView) {
+	slot.ready = true
+	if view == CardViewFull {
+		c.full.retain(slot, img)
+	} else {
+		c.variants.retain(slot, img)
 	}
 }
 
@@ -62,22 +87,33 @@ func (c *cardImageGeneration) view(art Artwork, view CardView) (*ebiten.Image, e
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.enqueueLocked(true, []Artwork{art})
 	entry := c.entries[art.ID]
+	if entry != nil {
+		slot := &entry.views[view]
+		if img := slot.live.Value(); img != nil && slot.ready {
+			c.retainArt(slot, img, view)
+			return img, nil
+		}
+	}
+	c.enqueueLocked(true, []Artwork{art})
+	entry = c.entries[art.ID]
 	slot := &entry.views[view]
 	img := slot.live.Value()
 	if img == nil {
 		size := cardViewSizes[view]
 		img = ebiten.NewImage(size.X, size.Y)
 		slot.live = weak.Make(img)
-		if entry.image != nil {
-			drawCardView(img, entry.image, view)
-		} else {
-			c.drawPlaceholder(img, art.CardName, view)
+		if entry.state == artworkReady {
+			full := entry.views[CardViewFull].element.Value.(retainedView).image
+			drawCardView(img, full, view)
+			c.retainArt(slot, img, view)
+			return img, nil
 		}
+		slot.ready = false
+		c.drawPlaceholder(img, art.CardName, view)
 	}
-	if entry.image != nil && view != CardViewFull {
-		c.retainVariant(slot, img)
+	if entry.state != artworkFailed {
+		c.placeholders.retain(slot, img)
 	}
 	return img, nil
 }
@@ -99,12 +135,13 @@ func (c *cardImageGeneration) publish(entry *artworkEntry, img *image.RGBA) {
 	} else {
 		full.WritePixels(img.Pix)
 	}
-	entry.image = full
+	c.releasePlaceholders(entry)
+	c.retainArt(&entry.views[CardViewFull], full, CardViewFull)
 	for view := CardView(1); int(view) < len(entry.views); view++ {
 		slot := &entry.views[view]
 		if dst := slot.live.Value(); dst != nil {
 			drawCardView(dst, full, view)
-			c.retainVariant(slot, dst)
+			c.retainArt(slot, dst, view)
 		}
 	}
 }

@@ -3,8 +3,6 @@ package domain
 import (
 	"image"
 	"testing"
-
-	"github.com/hajimehoshi/ebiten/v2"
 )
 
 func TestCardImageSharesVariantsAndRefreshesArt(t *testing.T) {
@@ -67,17 +65,69 @@ func TestCardImageSeparatesPrintings(t *testing.T) {
 	}
 }
 
-func TestCardImageVariantCacheLimit(t *testing.T) {
-	c := NewCardImageCache().active.Load()
-	defer c.cancel()
-	var slots [cardImageVariantLimit + 1]cardImageView
-	for i := range cardImageVariantLimit {
-		c.retainVariant(&slots[i], ebiten.NewImage(1, 1))
+func TestCardArtworkLRULimits(t *testing.T) {
+	c := NewCardImageCache()
+	g := c.active.Load()
+	defer g.cancel()
+	if cardImageLimit != 512 {
+		t.Fatalf("image limit = %d", cardImageLimit)
 	}
-	c.retainVariant(&slots[0], nil)
-	c.retainVariant(&slots[cardImageVariantLimit], ebiten.NewImage(1, 1))
-	if c.variants.Len() != cardImageVariantLimit || slots[0].element == nil || slots[1].element != nil {
-		t.Fatal("variant cache did not evict the least recently used image")
+	g.full.limit, g.variants.limit, g.placeholders.limit = 2, 2, 2
+	arts := []Artwork{{ID: "a"}, {ID: "b"}, {ID: "c"}}
+	for _, art := range arts {
+		g.setInFlightForTest(art.ID, true)
+	}
+	held, _ := g.view(arts[0], CardViewArtMini)
+	for _, art := range arts[1:] {
+		_, _ = g.view(art, CardViewFull)
+	}
+	if _, blanks := c.Stats(); blanks != 2 {
+		t.Fatalf("placeholders=%d", blanks)
+	}
+	src := image.NewRGBA(image.Rect(0, 0, CardFullWidth, CardFullHeight))
+	for _, art := range arts[:2] {
+		c.Cache(art.ID, src)
+		_, _ = g.view(art, CardViewArtMini)
+	}
+	if got, _ := g.view(arts[0], CardViewArtMini); got != held {
+		t.Fatal("eviction orphaned a pending view")
+	}
+	if _, ok := c.Get("a"); !ok {
+		t.Fatal("first source missing")
+	}
+	c.Cache("c", src)
+	_, _ = g.view(arts[2], CardViewArtMini)
+	if n, blanks := c.Stats(); n != 2 || blanks != 0 || g.variants.Len() != 2 {
+		t.Fatalf("full=%d blank=%d variant=%d", n, blanks, g.variants.Len())
+	}
+	if _, ok := c.Get("b"); ok {
+		t.Fatal("oldest full image survived eviction")
+	}
+	if g.entries["a"].views[CardViewArtMini].element == nil {
+		t.Fatal("recently used variant evicted")
+	}
+	c.Cache("d", src)
+	if _, ok := c.Get("a"); ok {
+		t.Fatal("variant pinned its source")
+	}
+	if got, _ := g.view(arts[0], CardViewArtMini); got != held {
+		t.Fatal("lost variant after source eviction")
+	}
+	if g.entries["a"].state == artworkFetching || g.entries["a"].state == artworkQueued {
+		t.Fatal("variant hit fetched source")
+	}
+}
+
+func TestCardImageCacheIsolation(t *testing.T) {
+	c := NewCardImageCache()
+	g := c.active.Load()
+	defer g.cancel()
+	art := Artwork{ID: "isolated"}
+	c.Cache(art.ID, image.NewRGBA(image.Rect(0, 0, 245, 342)))
+	first, _ := g.view(art, CardViewArtOnly)
+	NewCardImageCache().Clear()
+	if again, _ := g.view(art, CardViewArtOnly); again != first || g.variants.Len() != 1 {
+		t.Fatal("a different cache removed a live variant")
 	}
 }
 
