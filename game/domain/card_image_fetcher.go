@@ -98,8 +98,9 @@ func (c *CardImageCache) newGeneration() *cardImageGeneration {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &cardImageGeneration{
 		ctx: ctx, cancel: cancel, client: &c.client,
-		completed: make(chan decodedArtwork, cardImageMaxWorkers*2),
-		entries:   make(map[string]*artworkEntry), retries: make(map[string]Artwork),
+		blankImage: loadCardBlank(),
+		completed:  make(chan decodedArtwork, cardImageMaxWorkers*2),
+		entries:    make(map[string]*artworkEntry), retries: make(map[string]Artwork),
 	}
 }
 
@@ -479,27 +480,26 @@ func (c *cardImageGeneration) fetchAndCache(card Artwork) {
 	c.deliver(id, img)
 }
 
-func (c *cardImageGeneration) blankLocked() *ebiten.Image {
-	if c.blankImage != nil {
-		return c.blankImage
+func loadCardBlank() *ebiten.Image {
+	if data, err := assets.ReadFile(assets.PathCardBlank); err == nil {
+		if img, _, decodeErr := image.Decode(bytes.NewReader(data)); decodeErr == nil {
+			return ebiten.NewImageFromImage(prepareArtwork(img))
+		}
 	}
-	data, err := assets.ReadFile(assets.PathCardBlank)
-	if err != nil {
-		panic(fmt.Sprintf("failed to read blank card: %v", err))
-	}
-	img, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		panic(fmt.Sprintf("failed to decode blank card: %v", err))
-	}
-	c.blankImage = ebiten.NewImageFromImage(img)
-	return c.blankImage
+	blank := ebiten.NewImage(CardFullWidth, CardFullHeight)
+	blank.Fill(color.RGBA{R: 239, G: 225, B: 191, A: 255})
+	return blank
 }
 
 func (c *cardImageGeneration) drawPlaceholder(img *ebiten.Image, name string, view CardView) {
-	drawCardView(img, c.blankLocked(), view)
+	drawCardView(img, c.blankImage, view)
 	bounds := img.Bounds()
 	face := &text.GoTextFace{Source: fonts.MtgFont, Size: 14}
 	w, h := text.Measure(name, face, 0)
+	if maxWidth := float64(bounds.Dx()) * 0.82; w > maxWidth {
+		face.Size *= maxWidth / w
+		w, h = text.Measure(name, face, 0)
+	}
 
 	x := (float64(bounds.Dx()) - w) / 2
 	y := (float64(bounds.Dy()) - h) / 2
@@ -508,7 +508,6 @@ func (c *cardImageGeneration) drawPlaceholder(img *ebiten.Image, name string, vi
 	opts.GeoM.Translate(x, y)
 	opts.ColorScale.ScaleWithColor(color.Black)
 	text.Draw(img, name, face, &opts)
-
 }
 
 func (c *cardImageGeneration) loadArchive(data []byte) (int, error) {

@@ -199,3 +199,19 @@ func TestCardImageCacheSessionDropsStaleStore(t *testing.T) {
 		t.Fatal("current session image should be stored")
 	}
 }
+
+func TestMissingOrInvalidBlankStillDisplaysCards(t *testing.T) {
+	for _, fsys := range []fstest.MapFS{{}, {assets.PathCardBlank: {Data: []byte("bad image")}}} {
+		assets.SetActiveFS(fsys)
+		t.Cleanup(assets.Reset)
+		c := NewCardImageCache()
+		g := c.active.Load()
+		defer g.cancel()
+		for view, size := range cardViewSizes {
+			img, err := g.view(Artwork{ID: "unprinted:Token", CardName: "Token"}, CardView(view))
+			if err != nil || img.Bounds().Size() != size {
+				t.Fatalf("bad placeholder for view %d: %v", view, err)
+			}
+		}
+	}
+}
