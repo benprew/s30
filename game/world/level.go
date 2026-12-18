@@ -227,7 +227,7 @@ func (l *Level) Draw(screen *ebiten.Image, scale float64) {
 	}
 
 	// Draw player
-	playerPos := l.Player.Loc().Add(offset)
+	playerPos := l.PlayerScreenPosition()
 
 	options := &ebiten.DrawImageOptions{}
 	options.GeoM.Scale(scale, scale)
@@ -240,14 +240,19 @@ func (l *Level) Draw(screen *ebiten.Image, scale float64) {
 	l.Player.Draw(screen, options, playerPos.X, playerPos.Y)
 }
 
-func (l *Level) UpdateWorld() error {
+// Input contains the player and camera commands for one world update.
+type Input struct {
+	MoveDirBits       int
+	PanDirBits        int
+	ResetManualOffset bool
+}
+
+func (l *Level) UpdateWorld(input Input) error {
 	l.totalTicks++
 	l.ticksSinceLastInteraction++
 
-	offset := l.Viewport.Center().Sub(l.cameraCenter())
-	dirBits := domain.PlayerMoveDirection(l.Player.Loc().Add(offset))
-	l.Player.Update(dirBits, l.IsWaterAtPixel)
-	l.UpdateCamera(dirBits)
+	l.Player.Update(input.MoveDirBits, l.IsWaterAtPixel)
+	l.UpdateCamera(input)
 
 	for i := range l.Enemies {
 		ex, ey := l.Enemies[i].X, l.Enemies[i].Y
@@ -721,27 +726,12 @@ func (l *Level) SetViewport(viewport Viewport) {
 	l.Viewport = viewport
 }
 
-func (l *Level) UpdateCamera(playerDirBits int) {
+func (l *Level) UpdateCamera(input Input) {
 	l.ensureCamera()
-	var manualDirBits int
-
-	if ebiten.IsKeyPressed(ebiten.KeySpace) {
+	if input.ResetManualOffset {
 		l.Camera.ResetManualOffset()
 	}
-	if ebiten.IsKeyPressed(ebiten.KeyJ) {
-		manualDirBits |= domain.DirLeft
-	}
-	if ebiten.IsKeyPressed(ebiten.KeyL) {
-		manualDirBits |= domain.DirRight
-	}
-	if ebiten.IsKeyPressed(ebiten.KeyK) {
-		manualDirBits |= domain.DirDown
-	}
-	if ebiten.IsKeyPressed(ebiten.KeyI) {
-		manualDirBits |= domain.DirUp
-	}
-
-	l.Camera.Update(manualDirBits, playerDirBits, timing.DeltaTime)
+	l.Camera.Update(input.PanDirBits, input.MoveDirBits, timing.DeltaTime)
 }
 
 func (l *Level) ensureCamera() {

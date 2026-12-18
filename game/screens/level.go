@@ -8,6 +8,7 @@ import (
 
 	gameaudio "github.com/benprew/s30/game/audio"
 	"github.com/benprew/s30/game/domain"
+	"github.com/benprew/s30/game/ui"
 	"github.com/benprew/s30/game/ui/screenui"
 	"github.com/benprew/s30/game/world"
 	"github.com/hajimehoshi/ebiten/v2"
@@ -34,10 +35,57 @@ func (s *LevelScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
 	s.Level.Draw(screen, scale)
 }
 
-func (s *LevelScreen) Update(W, H int, scale float64) (screenui.ScreenName, screenui.Screen, error) {
-	prevTile := s.Level.CharacterTile()
+func (s *LevelScreen) worldInput(pressed func(ebiten.Key) bool, pointerDown bool, pointer image.Point) world.Input {
+	input := world.Input{ResetManualOffset: pressed(ebiten.KeySpace)}
+	for _, keys := range [...]struct {
+		arrow, move, pan ebiten.Key
+		dir              int
+	}{
+		{ebiten.KeyLeft, ebiten.KeyA, ebiten.KeyJ, domain.DirLeft},
+		{ebiten.KeyRight, ebiten.KeyD, ebiten.KeyL, domain.DirRight},
+		{ebiten.KeyDown, ebiten.KeyS, ebiten.KeyK, domain.DirDown},
+		{ebiten.KeyUp, ebiten.KeyW, ebiten.KeyI, domain.DirUp},
+	} {
+		if pressed(keys.arrow) || pressed(keys.move) {
+			input.MoveDirBits |= keys.dir
+		}
+		if pressed(keys.pan) {
+			input.PanDirBits |= keys.dir
+		}
+	}
+	if pointerDown {
+		input.MoveDirBits |= pointerMoveDirection(pointer, s.Level.PlayerScreenPosition())
+	}
+	return input
+}
 
-	if err := s.Level.UpdateWorld(); err != nil {
+func pointerMoveDirection(position, playerScreenPos image.Point) int {
+	delta := position.Sub(playerScreenPos)
+	const moveThreshold = 50
+	direction := 0
+	if delta.X > moveThreshold {
+		direction |= domain.DirRight
+	}
+	if delta.X < -moveThreshold {
+		direction |= domain.DirLeft
+	}
+	if delta.Y > moveThreshold {
+		direction |= domain.DirDown
+	}
+	if delta.Y < -moveThreshold {
+		direction |= domain.DirUp
+	}
+	return direction
+}
+
+func (s *LevelScreen) Update(W, H int, scale float64) (screenui.ScreenName, screenui.Screen, error) {
+	input := s.worldInput(ebiten.IsKeyPressed, ui.Pressed(), ui.Position())
+	return s.update(input, inpututil.IsKeyJustPressed(ebiten.KeyN))
+}
+
+func (s *LevelScreen) update(input world.Input, spawnEnemies bool) (screenui.ScreenName, screenui.Screen, error) {
+	prevTile := s.Level.CharacterTile()
+	if err := s.Level.UpdateWorld(input); err != nil {
 		return screenui.WorldScr, nil, err
 	}
 
@@ -112,7 +160,7 @@ func (s *LevelScreen) Update(W, H int, scale float64) (screenui.ScreenName, scre
 		}
 	}
 
-	if inpututil.IsKeyJustPressed(ebiten.KeyN) {
+	if spawnEnemies {
 		if err := s.Level.SpawnEnemies(5); err != nil {
 			return screenui.WorldScr, nil, fmt.Errorf("failed to spawn additional enemies: %s", err)
 		}

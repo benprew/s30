@@ -34,6 +34,36 @@ func TestCameraCenterKeepsViewportInsideLevel(t *testing.T) {
 	}
 }
 
+func TestUpdateWorldSeparatesCameraPanFromMovement(t *testing.T) {
+	level := createTestLevel(2, 2)
+	level.TileWidth, level.TileHeight = 200, 100
+	level.Player = &domain.Player{Food: 1}
+	level.Player.MoveSpeed = 1
+	level.Player.SetLoc(image.Pt(100, 25))
+	level.ensureCamera()
+	camera := level.Camera
+	camera.enableManualPan = true
+
+	if err := level.UpdateWorld(Input{MoveDirBits: domain.DirRight, PanDirBits: domain.DirUp}); err != nil {
+		t.Fatal(err)
+	}
+	if got := level.Player.Loc(); got != image.Pt(101, 25) {
+		t.Fatalf("player position = %v, want (101,25)", got)
+	}
+	if camera.manualOffsetY >= 0 || camera.manualOffsetX != 0 {
+		t.Fatalf("manual offset = (%v,%v), want upward pan", camera.manualOffsetX, camera.manualOffsetY)
+	}
+	if camera.dynamicOffsetX <= 0 || camera.dynamicOffsetY != 0 {
+		t.Fatalf("dynamic offset = (%v,%v), want rightward look-ahead", camera.dynamicOffsetX, camera.dynamicOffsetY)
+	}
+	if err := level.UpdateWorld(Input{ResetManualOffset: true}); err != nil {
+		t.Fatal(err)
+	}
+	if camera.manualOffsetY != 0 || camera.dynamicOffsetX <= 0 {
+		t.Fatal("reset must clear only the manual offset")
+	}
+}
+
 func TestCamera_Loc(t *testing.T) {
 	cam := NewCamera()
 	cam.SetPosition(100.4, 200.6)

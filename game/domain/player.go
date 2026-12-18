@@ -9,7 +9,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/benprew/s30/game/ui"
 	"github.com/benprew/s30/game/ui/imageutil"
 	"github.com/hajimehoshi/ebiten/v2"
 )
@@ -207,52 +206,6 @@ func (p *Player) isStarving() bool {
 func (p *Player) SetLoc(loc image.Point) {
 	p.X = loc.X
 	p.Y = loc.Y
-}
-
-func PlayerMoveDirection(playerScreenPos image.Point) int {
-	dirBits := moveDirectionBits(ebiten.IsKeyPressed)
-
-	if ui.Pressed() {
-		dirBits |= pointerMoveDirection(ui.Position(), playerScreenPos)
-	}
-
-	return dirBits
-}
-
-func moveDirectionBits(isKeyPressed func(ebiten.Key) bool) int {
-	var dirBits int
-	if isKeyPressed(ebiten.KeyLeft) || isKeyPressed(ebiten.KeyA) {
-		dirBits |= DirLeft
-	}
-	if isKeyPressed(ebiten.KeyRight) || isKeyPressed(ebiten.KeyD) {
-		dirBits |= DirRight
-	}
-	if isKeyPressed(ebiten.KeyDown) || isKeyPressed(ebiten.KeyS) {
-		dirBits |= DirDown
-	}
-	if isKeyPressed(ebiten.KeyUp) || isKeyPressed(ebiten.KeyW) {
-		dirBits |= DirUp
-	}
-	return dirBits
-}
-
-func pointerMoveDirection(position, playerScreenPos image.Point) int {
-	delta := position.Sub(playerScreenPos)
-	const moveThreshold = 50
-	direction := 0
-	if delta.X > moveThreshold {
-		direction |= DirRight
-	}
-	if delta.X < -moveThreshold {
-		direction |= DirLeft
-	}
-	if delta.Y > moveThreshold {
-		direction |= DirDown
-	}
-	if delta.Y < -moveThreshold {
-		direction |= DirUp
-	}
-	return direction
 }
 
 // Pixel X,Y location of player (not tile)

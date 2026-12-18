@@ -65,12 +65,19 @@ func NewCamera() *Camera {
 }
 
 func (l *Level) cameraCenter() image.Point {
-	l.ensureCamera()
 	target := l.Camera.Loc()
+	if l.Camera == nil && l.Player != nil {
+		target = l.Player.Loc()
+	}
 	return image.Pt(
 		cameraAxis(target.X, l.Viewport.Width, l.LevelW()),
 		cameraAxis(target.Y, l.Viewport.Height, l.LevelH()),
 	)
+}
+
+// PlayerScreenPosition includes the camera limits at the edges of the map.
+func (l *Level) PlayerScreenPosition() image.Point {
+	return l.Player.Loc().Add(l.Viewport.Center().Sub(l.cameraCenter()))
 }
 
 func cameraAxis(target, viewportSize, levelSize int) int {

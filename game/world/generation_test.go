@@ -244,10 +244,9 @@ func TestPlayerCanEnterSouthernCity(t *testing.T) {
 	destination := level.TileToPixel(city).Sub(image.Pt(0, level.TileHeight/4))
 	level.Player.SetLoc(destination.Sub(image.Pt(0, 100)))
 	for range 100 {
-		level.Player.Update(domain.DirDown, level.IsWaterAtPixel)
-	}
-	if err := level.UpdateWorld(); err != nil {
-		t.Fatal(err)
+		if err := level.UpdateWorld(Input{MoveDirBits: domain.DirDown}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if got := level.CharacterTile(); got != city {
 		t.Fatalf("player reached %v, want city %v", got, city)

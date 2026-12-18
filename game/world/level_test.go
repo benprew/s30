@@ -28,6 +28,53 @@ func createTestLevel(w, h int) *Level {
 	return l
 }
 
+func TestUpdateWorldBlocksMovementIntoWater(t *testing.T) {
+	level := createTestLevel(2, 1)
+	level.TileWidth, level.TileHeight = 200, 100
+	level.Tile(image.Pt(1, 0)).TerrainType = TerrainWater
+	level.Player = &domain.Player{Food: 1}
+	level.Player.MoveSpeed = 1
+	start := image.Pt(199, 25)
+	level.Player.SetLoc(start)
+
+	if err := level.UpdateWorld(Input{MoveDirBits: domain.DirRight}); err != nil {
+		t.Fatal(err)
+	}
+	if got := level.Player.Loc(); got != start || level.Player.IsMoving {
+		t.Fatalf("blocked player at %v, moving = %v", got, level.Player.IsMoving)
+	}
+	if level.Player.TimeAccumulator != 0 || level.Player.FoodAccumulator != 0 {
+		t.Fatal("blocked movement counted as travel")
+	}
+}
+
+func TestUpdateWorldTriggersEncounterOnEntry(t *testing.T) {
+	level := createTestLevel(2, 2)
+	level.TileWidth, level.TileHeight = 200, 100
+	level.Player = &domain.Player{Food: 1}
+	level.Player.MoveSpeed = 1
+	encounter := RandomEncounter{Tile: image.Pt(0, 0), Type: EncounterLand, TerrainType: TerrainPlains}
+	level.RandomEncounters = []RandomEncounter{encounter}
+	start := level.TileToPixel(encounter.Tile).Sub(image.Pt(EncounterTriggerDist, 0))
+	level.Player.SetLoc(start)
+
+	if err := level.UpdateWorld(Input{}); err != nil {
+		t.Fatal(err)
+	}
+	if level.RandomEncounterPending() || level.Player.Loc() != start {
+		t.Fatal("idle player entered encounter")
+	}
+	if err := level.UpdateWorld(Input{MoveDirBits: domain.DirRight}); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := level.TakeRandomEncounterDetails(); !ok || got != encounter {
+		t.Fatalf("encounter = %+v, pending = %v, want %+v", got, ok, encounter)
+	}
+	if len(level.RandomEncounters) != 0 {
+		t.Fatal("land encounter remained on the map")
+	}
+}
+
 func TestConnectCityBFS(t *testing.T) {
 	testCases := []struct {
 		name           string
