@@ -1328,6 +1328,10 @@ func (s *DuelScreen) Update(W, H int, scale float64) (screenui.ScreenName, scree
 		s.updateStackTargetSelector(W, H, readSelectorInput())
 		return screenui.DuelScr, nil, nil
 	}
+	if s.isChoosingAnteTarget() {
+		s.updateAnteTargetSelector(W, H, readSelectorInput())
+		return screenui.DuelScr, nil, nil
+	}
 	if s.isViewingGraveyard() {
 		s.updateGraveyardSelector(W, H, readSelectorInput())
 		return screenui.DuelScr, nil, nil
@@ -1445,6 +1449,10 @@ func (s *DuelScreen) handleEscape() {
 		} else {
 			s.closeGraveyardView()
 		}
+		return
+	}
+	if s.isChoosingAnteTarget() {
+		s.exitTargetingMode()
 		return
 	}
 	if s.isChoosingAbility() {
@@ -2817,6 +2825,8 @@ func (s *DuelScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
 		s.drawChoiceUI(screen, W, H)
 	case s.isChoosingStackTarget():
 		s.drawStackTargetView(screen, W, H)
+	case s.isChoosingAnteTarget():
+		s.drawAnteTargetView(screen, W, H)
 	case s.isViewingGraveyard():
 		s.drawGraveyardView(screen, W, H)
 	}
@@ -3121,6 +3131,16 @@ func (s *DuelScreen) cardNameByID(id uuid.UUID) string {
 	for _, p := range s.lastMsg.State.Opponent.Battlefield {
 		if p.ID == id {
 			return p.Name
+		}
+	}
+	for _, c := range s.lastMsg.State.You.Ante {
+		if c.ID == id {
+			return c.Name
+		}
+	}
+	for _, c := range s.lastMsg.State.Opponent.Ante {
+		if c.ID == id {
+			return c.Name
 		}
 	}
 	return ""

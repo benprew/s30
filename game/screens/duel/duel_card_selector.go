@@ -406,6 +406,11 @@ func (s *DuelScreen) selectZoneTarget(id uuid.UUID) {
 	}
 }
 
+func (s *DuelScreen) canConfirmZoneTargets(targeting bool) bool {
+	minTargets, maxTargets := s.targetBounds()
+	return targeting && (minTargets != 1 || maxTargets != 1) && s.targetSelectionComplete()
+}
+
 func (s *DuelScreen) drawCardSelector(screen *ebiten.Image, W, H int, view cardSelectorView, state cardSelector) {
 	layout := state.layout(W, H, len(view.cards))
 	vector.FillRect(screen, 0, 0, float32(W), float32(H), color.RGBA{0, 0, 0, 225}, false)

@@ -88,7 +88,7 @@ func (s *DuelScreen) graveyardSelectorView() cardSelectorView {
 		title = fmt.Sprintf("%s (%d)", s.graveyardName(s.viewingGraveyard), count)
 	}
 	doneLabel := ""
-	if s.canConfirmGraveyardTargets(targeting) {
+	if s.canConfirmZoneTargets(targeting) {
 		doneLabel = "Done"
 	}
 	return cardSelectorView{
@@ -120,7 +120,3 @@ func (s *DuelScreen) updateGraveyardSelector(W, H int, in selectorInput) {
 	}
 }
 
-func (s *DuelScreen) canConfirmGraveyardTargets(targeting bool) bool {
-	minTargets, maxTargets := s.targetBounds()
-	return targeting && (minTargets != 1 || maxTargets != 1) && s.targetSelectionComplete()
-}
