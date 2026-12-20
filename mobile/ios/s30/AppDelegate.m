@@ -8,6 +8,11 @@
     NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
     NSString *documentsDirectory = [paths firstObject];
     MobileSetSaveDir(documentsDirectory);
+    NSArray *cachePaths = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
+    NSString *cacheDirectory = [cachePaths firstObject];
+    if (cacheDirectory != nil) {
+        MobileSetCardCacheDir(cacheDirectory);
+    }
     return YES;
 }
 

@@ -21,6 +21,7 @@ import (
 
 	"github.com/benprew/s30/assets"
 	"github.com/benprew/s30/game/ui/fonts"
+	"github.com/benprew/s30/internal/artworkstore"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"golang.org/x/image/draw"
@@ -63,6 +64,7 @@ var errArtworkUnavailable = errors.New("artwork unavailable")
 type CardImageCache struct {
 	active atomic.Pointer[cardImageGeneration]
 	client atomic.Pointer[http.Client]
+	store  atomic.Pointer[artworkstore.Store]
 }
 
 type cardImageGeneration struct {
@@ -76,6 +78,7 @@ type cardImageGeneration struct {
 	entries                      map[string]*artworkEntry
 	sources                      cardImageIndex
 	client                       *atomic.Pointer[http.Client]
+	store                        *atomic.Pointer[artworkstore.Store]
 	full, variants, placeholders imageLRU
 	retries                      map[string]artworkRetry
 	blankImage                   *ebiten.Image
@@ -95,6 +98,7 @@ func (c *CardImageCache) newGeneration() *cardImageGeneration {
 		ctx:          ctx,
 		cancel:       cancel,
 		client:       &c.client,
+		store:        &c.store,
 		blankImage:   loadCardBlank(),
 		full:         imageLRU{limit: cardImageLimit},
 		variants:     imageLRU{limit: cardImageLimit},
@@ -110,6 +114,16 @@ func (c *CardImageCache) replace(next *cardImageGeneration) {
 }
 
 var defaultCardImageCache = NewCardImageCache()
+
+// ConfigureCardImagePersistence enables best-effort storage of downloaded artwork.
+func ConfigureCardImagePersistence(cacheRoot string) {
+	store, err := artworkstore.Open(cacheRoot)
+	if err != nil {
+		fmt.Printf("WARN: open card image cache: %v\n", err)
+		return
+	}
+	defaultCardImageCache.store.Store(&store)
+}
 
 // Get returns the cached full-size card image for id if present.
 func (c *CardImageCache) Get(id string) (*ebiten.Image, bool) {
@@ -374,6 +388,14 @@ func (c *cardImageGeneration) download(card Artwork) (image.Image, error) {
 	if err != nil || req.URL.Host == "" || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
 		return nil, errArtworkUnavailable
 	}
+	store := c.store.Load()
+	if store != nil {
+		if data, readErr := (*store).Get(url); readErr == nil {
+			if img, _, decodeErr := image.Decode(bytes.NewReader(data)); decodeErr == nil {
+				return img, nil
+			}
+		}
+	}
 	req.Header.Set("User-Agent", cardImageUserAgent)
 	req.Header.Set("Accept", "image/*")
 	resp, err := c.client.Load().Do(req)
@@ -385,8 +407,21 @@ func (c *cardImageGeneration) download(card Artwork) (image.Image, error) {
 	case http.StatusNotFound, http.StatusGone:
 		return nil, errArtworkUnavailable
 	case http.StatusOK:
-		img, _, decodeErr := image.Decode(resp.Body)
-		return img, decodeErr
+		if resp.ContentLength > artworkstore.MaxImageBytes {
+			return nil, errArtworkUnavailable
+		}
+		data, err := artworkstore.ReadImage(resp.Body)
+		if errors.Is(err, artworkstore.ErrTooLarge) {
+			return nil, errArtworkUnavailable
+		}
+		if err != nil {
+			return nil, err
+		}
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err == nil && store != nil {
+			_ = (*store).Put(url, data)
+		}
+		return img, err
 	default:
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
@@ -432,7 +467,7 @@ func CacheCardImage(id string, img image.Image) {
 	defaultCardImageCache.Cache(id, img)
 }
 
-// ClearCardImageCache clears all cached card images and cancels active and queued fetches.
+// ClearCardImageCache clears in-memory images and cancels active and queued fetches.
 func ClearCardImageCache() {
 	defaultCardImageCache.Clear()
 }

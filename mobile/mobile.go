@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/benprew/s30/game"
+	"github.com/benprew/s30/game/domain"
 	"github.com/benprew/s30/game/save"
 	"github.com/benprew/s30/game/updates"
 	"github.com/hajimehoshi/ebiten/v2/mobile"
@@ -22,6 +23,13 @@ func Dummy() {}
 // SetSaveDir configures saves beneath Android's app-private files directory.
 func SetSaveDir(appFilesDir string) {
 	save.SetSaveDir(filepath.Join(appFilesDir, "saves"))
+}
+
+// SetCardCacheDir configures persistent artwork storage in the app-private cache.
+func SetCardCacheDir(cacheDir string) {
+	if cacheDir != "" {
+		domain.ConfigureCardImagePersistence(cacheDir)
+	}
 }
 
 type UpdateInstaller interface {

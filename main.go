@@ -13,6 +13,7 @@ import (
 
 	"github.com/benprew/s30/game"
 	"github.com/benprew/s30/game/bugreport"
+	"github.com/benprew/s30/game/domain"
 	"github.com/benprew/s30/game/world"
 	"github.com/benprew/s30/internal/pprofutil"
 	"github.com/benprew/s30/logging"
@@ -92,6 +93,7 @@ func main() {
 		ebiten.SetWindowVisible(false)
 	}
 
+	domain.ConfigureCardImagePersistence("")
 	g, err := game.NewGameWithOptions(game.Options{
 		Debug:            *debug,
 		ShowOpponentHand: *showOpponentHand,

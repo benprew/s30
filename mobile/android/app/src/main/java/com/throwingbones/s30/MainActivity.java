@@ -20,6 +20,7 @@ public class MainActivity extends AppCompatActivity {
         Log.i(TAG, "onCreate: setting Seq context");
         Seq.setContext(getApplicationContext());
         Mobile.setSaveDir(getFilesDir().getAbsolutePath());
+        Mobile.setCardCacheDir(getCacheDir().getAbsolutePath());
         updateInstaller = new AndroidUpdateInstaller(this);
         Mobile.setUpdateInstaller(getCacheDir().getAbsolutePath(), BuildConfig.VERSION_CODE, updateInstaller);
         Log.i(TAG, "onCreate: setting content view");
