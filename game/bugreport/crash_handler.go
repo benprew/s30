@@ -4,13 +4,22 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/benprew/s30/game/version"
 	"github.com/benprew/s30/game/world"
 )
+
+func newCrashSubmitter() *CompositeSubmitter {
+	submitter := NewDefaultSubmitter()
+	if version.Current == "dev" && os.Getenv(EnvWorkerURL) == "" {
+		submitter.Worker = nil
+	}
+	return submitter
+}
 
 // HandleCrash captures a panic, writes crash diagnostics to disk and the worker, and logs details.
 func HandleCrash(level *world.Level, screenName string, screen any, panicVal any, stack []byte) *SubmitResult {
 	report := CollectCrashReport(level, screenName, screen, panicVal, stack)
-	submitter := NewDefaultSubmitter()
+	submitter := newCrashSubmitter()
 
 	result, err := submitter.Submit(report)
 
