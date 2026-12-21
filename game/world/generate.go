@@ -256,10 +256,10 @@ func (l *Level) canStepRoad(from, dir image.Point) bool {
 		return false
 	}
 	dirs := Directions[positiveMod(from.Y, 2)]
-	switch {
-	case dir.Y == 2:
+	switch dir.Y {
+	case 2:
 		return l.isPassableRoadTile(from.Add(dirs[6])) && l.isPassableRoadTile(from.Add(dirs[7]))
-	case dir.Y == -2:
+	case -2:
 		return l.isPassableRoadTile(from.Add(dirs[4])) && l.isPassableRoadTile(from.Add(dirs[5]))
 	default:
 		return true

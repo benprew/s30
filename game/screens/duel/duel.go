@@ -1351,9 +1351,8 @@ func (s *DuelScreen) Update(W, H int, scale float64) (screenui.ScreenName, scree
 		s.updateHoverPreview(mx, my)
 	}
 
-	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight) {
-		rightX, rightY := ebiten.CursorPosition()
-		s.handleRightClick(rightX, rightY)
+	if ui.SecondaryClick() {
+		s.handleRightClick(mx, my)
 	}
 	if ui.LongPress(image.Rect(0, 0, W, H)) {
 		s.handleRightClick(mx, my)

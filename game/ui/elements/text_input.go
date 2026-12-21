@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"strings"
 
+	"github.com/benprew/s30/game/ui"
 	"github.com/benprew/s30/game/ui/fonts"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -96,9 +97,8 @@ func (ti *TextInput) Update(scale float64) bool {
 		int(float64(ti.Y+ti.H)*scale),
 	)
 
-	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-		mx, my := ebiten.CursorPosition()
-		ti.Focused = image.Pt(mx, my).In(rect)
+	if ui.JustPressed() {
+		ti.Focused = ui.Position().In(rect)
 	}
 
 	if !ti.Focused {

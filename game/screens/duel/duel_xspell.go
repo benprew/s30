@@ -172,7 +172,7 @@ func (s *DuelScreen) handleXChooserShortcuts(keyPressed func(ebiten.Key) bool, w
 }
 
 func (s *DuelScreen) updateXChoosingUI(W, H int) {
-	_, wheelY := ebiten.Wheel()
+	_, wheelY := ui.Wheel()
 	s.handleXChooserShortcuts(inpututil.IsKeyJustPressed, wheelY)
 	if s.xConfirmButton == nil {
 		return

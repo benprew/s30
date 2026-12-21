@@ -264,7 +264,7 @@ func readSelectorInput() selectorInput {
 	if ui.Pressed() {
 		return in
 	}
-	_, wheelY := ebiten.Wheel()
+	_, wheelY := ui.Wheel()
 	switch {
 	case inpututil.IsKeyJustPressed(ebiten.KeyPageUp):
 		in.pageDelta = -1

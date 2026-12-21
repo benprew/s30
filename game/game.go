@@ -3,6 +3,7 @@ package game
 import (
 	"errors"
 	"fmt"
+	"image"
 	"math"
 	"time"
 
@@ -371,6 +372,7 @@ func (g *Game) Update() error {
 		return g.terminate()
 	}
 
+	ui.SetPointerBounds(image.Rect(0, 0, g.ScreenW, g.ScreenH))
 	ui.UpdatePointer()
 
 	if g.menuVisible() {
@@ -565,13 +567,15 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	if g.menuVisible() {
 		g.gameMenu.Draw(screen, g.ScreenW, g.ScreenH, g.camScale)
 	}
+	ui.DrawCursor(screen)
 
 	if logging.Enabled(logging.World) && g.screenMap[screenui.WorldScr] != nil {
 		charT := g.Level().CharacterTile()
 		charP := g.Level().Player.Loc()
 		closestCityTile, closestCityDistance := g.Level().FindClosestCity()
 
-		mouseX, mouseY := ebiten.CursorPosition()
+		mousePos := ui.Position()
+		mouseX, mouseY := mousePos.X, mousePos.Y
 
 		debugText := fmt.Sprintf(
 			"Screen: %s\nKEYS WASD N R\nFPS  %0.0f\nTPS  %0.0f\nPOS  %d,%d\nTILE  %d,%d\nMOUSE %d,%d",

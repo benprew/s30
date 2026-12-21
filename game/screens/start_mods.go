@@ -227,7 +227,7 @@ func (s *StartScreen) updateModsMode(W, H int, scale float64) {
 		s.selectModIndex(s.modSelectedIdx + 1)
 	}
 
-	_, wheelY := ebiten.Wheel()
+	_, wheelY := ui.Wheel()
 	if wheelY > 0 && s.modScrollOffset > 0 {
 		s.modScrollOffset--
 	} else if wheelY < 0 && s.modScrollOffset+modVisibleRows < len(s.modItems) {
