@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Shandalar 30</title>
   <style>
     html,
@@ -16,6 +16,10 @@
     }
 
     body {
+      width: 100vw;
+      height: 100vh;
+      width: 100dvw;
+      height: 100dvh;
       display: grid;
       place-items: center;
       overflow: hidden;
@@ -25,6 +29,8 @@
       display: block;
       width: min(100vw, calc(100vh * 4 / 3)) !important;
       height: min(100vh, calc(100vw * 3 / 4)) !important;
+      width: min(100dvw, calc(100dvh * 4 / 3)) !important;
+      height: min(100dvh, calc(100dvw * 3 / 4)) !important;
     }
 
     #loader {

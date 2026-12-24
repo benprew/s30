@@ -5,7 +5,7 @@ VERSION_FLAGS := -ldflags "-X github.com/benprew/s30/game/version.Current=$(VERS
 GOROOT   = $(shell go env GOROOT)
 
 MKDIR_DIST      := mkdir -p $(DIST_DIR)
-COPY_WEB_ASSETS = cp "$(GOROOT)/lib/wasm/wasm_exec.js" index.html main.html $(DIST_DIR)/
+COPY_WEB_ASSETS = cp "$(GOROOT)/lib/wasm/wasm_exec.js" index.html main.html manifest.webmanifest desktop/s30.png $(DIST_DIR)/
 RM_DIST         := rm -rf $(DIST_DIR)
 PYTHON          := python3
 
@@ -15,7 +15,7 @@ ifeq ($(OS),Windows_NT)
 # Windows — check whether the shell is cmd.exe or a POSIX shell (Git Bash / MSYS2).
 	ifneq ($(filter cmd cmd.exe,$(notdir $(subst \,/,$(SHELL)))),)
 		MKDIR_DIST       := if not exist $(DIST_DIR) mkdir $(DIST_DIR)
-		COPY_WEB_ASSETS  := copy /y "$(subst /,\,$(GOROOT))\lib\wasm\wasm_exec.js" $(DIST_DIR)\ >nul && copy /y index.html $(DIST_DIR)\ >nul && copy /y main.html $(DIST_DIR)\ >nul
+		COPY_WEB_ASSETS  := copy /y "$(subst /,\,$(GOROOT))\lib\wasm\wasm_exec.js" $(DIST_DIR)\ >nul && copy /y index.html $(DIST_DIR)\ >nul && copy /y main.html $(DIST_DIR)\ >nul && copy /y manifest.webmanifest $(DIST_DIR)\ >nul && copy /y desktop\s30.png $(DIST_DIR)\ >nul
 		RM_DIST          := if exist $(DIST_DIR) rmdir /s /q $(DIST_DIR)
 		PYTHON           := python
 	endif
@@ -92,7 +92,7 @@ webbuild:
 	$(COPY_WEB_ASSETS)
 
 webdeploy: webbuild
-	scp $(DIST_DIR)/s30.wasm $(DIST_DIR)/wasm_exec.js $(DIST_DIR)/index.html $(DIST_DIR)/main.html throwingbones@throwingbones:/var/www/html/throwingbones/ben/s30/
+	scp $(DIST_DIR)/s30.wasm $(DIST_DIR)/wasm_exec.js $(DIST_DIR)/index.html $(DIST_DIR)/main.html $(DIST_DIR)/manifest.webmanifest $(DIST_DIR)/s30.png throwingbones@throwingbones:/var/www/html/throwingbones/ben/s30/
 
 clean:
 	$(RM_DIST)
