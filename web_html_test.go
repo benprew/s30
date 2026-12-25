@@ -18,19 +18,22 @@ func TestWebPagesCenterAndScaleGame(t *testing.T) {
 				"background: #111;",
 				"display: grid;",
 				"place-items: center;",
-				"width: min(100vw, calc(100vh * 4 / 3));",
-				"height: min(100vh, calc(100vw * 3 / 4));",
+				"width: var(--avail-w);",
+				"height: var(--avail-h);",
 			},
-			forbid: []string{`width="1024"`, `height="768"`},
+			forbid: []string{`width="1024"`, `height="768"`, "4 / 3"},
 		},
 		{
 			path: "main.html",
 			required: []string{
 				"place-items: center;",
 				"canvas",
-				"width: min(100vw, calc(100vh * 4 / 3)) !important;",
-				"height: min(100vh, calc(100vw * 3 / 4)) !important;",
+				"width: 100vw !important;",
+				"height: 100vh !important;",
+				"width: 100dvw !important;",
+				"height: 100dvh !important;",
 			},
+			forbid: []string{"4 / 3"},
 		},
 	}
 

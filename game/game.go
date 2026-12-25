@@ -592,10 +592,18 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	}
 }
 
-// Layout returns the virtual screen resolution. Ebiten automatically scales
-// the rendered output to fit the actual window size.
+// Layout returns the virtual screen resolution. Widescreen screens expand the
+// virtual width to match the window ratio, while legacy screens stay at 4:3.
 func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
-	return 1024, 768
+	w, h := screenui.BaseScreenW, screenui.BaseScreenH
+	if cur := g.CurrentScreen(); cur != nil {
+		if ws, ok := cur.(screenui.WidescreenScreen); ok && ws.SupportsWidescreen() {
+			w = screenui.LayoutWidth(outsideWidth, outsideHeight)
+		}
+	}
+	g.ScreenW = w
+	g.ScreenH = h
+	return w, h
 }
 
 // Audio returns the game's AudioManager for use by screens.

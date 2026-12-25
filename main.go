@@ -91,6 +91,8 @@ func main() {
 	// ebiten.SetFullscreen(true)
 	if *headless {
 		ebiten.SetWindowVisible(false)
+	} else {
+		ebiten.MaximizeWindow()
 	}
 
 	domain.ConfigureCardImagePersistence("")
