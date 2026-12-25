@@ -30,6 +30,7 @@ const (
 	CardViewArtOnly
 	CardViewFullMini
 	CardViewArtMini
+	CardViewLarge
 )
 const cardSourceArtHeight = 215
 const CardArtWidth = 147
@@ -38,6 +39,8 @@ const CardFullMiniWidth = 183
 const CardFullMiniHeight = 256
 const CardFullWidth = 245
 const CardFullHeight = 342
+const CardLargeWidth = 490
+const CardLargeHeight = 684
 
 const CardArtMiniWidth = 110
 const CardArtMiniHeight = 96

@@ -11,6 +11,7 @@ import (
 	"iter"
 	"maps"
 	"net/http"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -45,6 +46,7 @@ type artworkRequest struct {
 	art       Artwork
 	queueElem *list.Element
 	attempts  int
+	wantLarge bool
 }
 
 type artworkRetry struct {
@@ -55,6 +57,7 @@ type artworkRetry struct {
 type artworkResult struct {
 	request *artworkRequest
 	img     *image.RGBA
+	large   *image.RGBA
 	err     error
 }
 
@@ -80,6 +83,7 @@ type cardImageGeneration struct {
 	client                       *atomic.Pointer[http.Client]
 	store                        *atomic.Pointer[artworkstore.Store]
 	full, variants, placeholders imageLRU
+	large                        imageLRU
 	retries                      map[string]artworkRetry
 	blankImage                   *ebiten.Image
 }
@@ -102,6 +106,7 @@ func (c *CardImageCache) newGeneration() *cardImageGeneration {
 		blankImage:   loadCardBlank(),
 		full:         imageLRU{limit: cardImageLimit},
 		variants:     imageLRU{limit: cardImageLimit},
+		large:        imageLRU{limit: largePreviewLimit},
 		placeholders: imageLRU{limit: cardImageLimit},
 		completed:    make(chan artworkResult, cardImageMaxWorkers*2),
 		entries:      make(map[string]*artworkEntry),
@@ -163,7 +168,11 @@ func (c *cardImageGeneration) stats() (cards, labeledPlaceholders int) {
 }
 
 func prepareArtwork(src image.Image) *image.RGBA {
-	dst := image.NewRGBA(image.Rect(0, 0, CardFullWidth, CardFullHeight))
+	return prepareArtworkSize(src, CardFullWidth, CardFullHeight)
+}
+
+func prepareArtworkSize(src image.Image, width, height int) *image.RGBA {
+	dst := image.NewRGBA(image.Rect(0, 0, width, height))
 	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
 	return dst
 }
@@ -182,7 +191,11 @@ func (c *cardImageGeneration) cache(id string, img image.Image) {
 	entry.pending = nil
 	entry.unavailable = false
 	delete(c.retries, id)
-	c.publish(entry, prepared)
+	var large *image.RGBA
+	if entry.views[CardViewLarge].live.Value() != nil {
+		large = prepareArtworkSize(img, CardLargeWidth, CardLargeHeight)
+	}
+	c.publish(entry, prepared, large)
 }
 
 func (c *cardImageGeneration) entry(id string) *artworkEntry {
@@ -305,6 +318,8 @@ func (c *cardImageGeneration) runWorker() {
 		}
 		req := c.queue.Remove(c.queue.Front()).(*artworkRequest)
 		req.queueElem = nil
+		// Freeze the requested size before the worker releases the queue lock.
+		req.wantLarge = c.entries[req.art.ID].needsLarge()
 		c.mu.Unlock()
 		result := c.fetch(req)
 		select {
@@ -352,7 +367,11 @@ func (c *cardImageGeneration) finish(result artworkResult) {
 	entry.pending = nil
 	switch {
 	case result.err == nil:
-		c.publish(entry, result.img)
+		c.publish(entry, result.img, result.large)
+		// A preview can be requested after the worker has already started a preload.
+		if entry.needsLarge() {
+			c.request(entry, req.art, true)
+		}
 	case errors.Is(result.err, errArtworkUnavailable):
 		entry.unavailable = true
 	default:
@@ -373,7 +392,11 @@ func (c *cardImageGeneration) fetch(req *artworkRequest) artworkResult {
 			return artworkResult{request: req, err: err}
 		}
 	}
-	return artworkResult{request: req, img: prepareArtwork(img)}
+	var large *image.RGBA
+	if req.wantLarge {
+		large = prepareArtworkSize(img, CardLargeWidth, CardLargeHeight)
+	}
+	return artworkResult{request: req, img: prepareArtwork(img), large: large}
 }
 
 func (c *cardImageGeneration) download(card Artwork) (image.Image, error) {
@@ -396,8 +419,7 @@ func (c *cardImageGeneration) download(card Artwork) (image.Image, error) {
 			}
 		}
 	}
-	req.Header.Set("User-Agent", cardImageUserAgent)
-	req.Header.Set("Accept", "image/*")
+	setCardImageRequestHeaders(req, runtime.GOOS)
 	resp, err := c.client.Load().Do(req)
 	if err != nil {
 		return nil, err
@@ -425,6 +447,14 @@ func (c *cardImageGeneration) download(card Artwork) (image.Image, error) {
 	default:
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
+}
+
+func setCardImageRequestHeaders(req *http.Request, goos string) {
+	// Browser fetch sends a CORS preflight for a custom User-Agent header, which Scryfall rejects with HTTP 403.
+	if goos != "js" {
+		req.Header.Set("User-Agent", cardImageUserAgent)
+	}
+	req.Header.Set("Accept", "image/*")
 }
 
 func loadCardBlank() *ebiten.Image {

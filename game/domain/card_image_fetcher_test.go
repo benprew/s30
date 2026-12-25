@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -487,7 +488,7 @@ func TestTransientHTTPFailureRetriesAndDoesNotCacheBlank(t *testing.T) {
 		if art.ImageLoaded() {
 			t.Fatal("transient HTTP 503 must not permanently cache a blank card")
 		}
-		if got, _ := gotUserAgent.Load().(string); got == "" {
+		if got, _ := gotUserAgent.Load().(string); runtime.GOOS != "js" && got == "" {
 			t.Fatal("expected non-empty User-Agent header on card image HTTP request")
 		}
 
@@ -1081,4 +1082,85 @@ func TestPreloadFailureDoesNotRetryWithoutDemand(t *testing.T) {
 			t.Fatalf("requests=%d", requests.Load())
 		}
 	})
+}
+
+func TestSetCardImageRequestHeaders(t *testing.T) {
+	nativeReq, err := http.NewRequest(http.MethodGet, "https://cards.scryfall.io/test.jpg", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setCardImageRequestHeaders(nativeReq, "darwin")
+	if got := nativeReq.Header.Get("User-Agent"); got != cardImageUserAgent {
+		t.Fatalf("native User-Agent = %q, want %q", got, cardImageUserAgent)
+	}
+	if got := nativeReq.Header.Get("Accept"); got != "image/*" {
+		t.Fatalf("native Accept = %q, want %q", got, "image/*")
+	}
+
+	jsReq, err := http.NewRequest(http.MethodGet, "https://cards.scryfall.io/test.jpg", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setCardImageRequestHeaders(jsReq, "js")
+	if got := jsReq.Header.Get("User-Agent"); got != "" {
+		t.Fatalf("js User-Agent = %q, want empty", got)
+	}
+	if got := jsReq.Header.Get("Accept"); got != "image/*" {
+		t.Fatalf("js Accept = %q, want %q", got, "image/*")
+	}
+}
+
+func TestLargePreviewDuringPreload(t *testing.T) {
+	for _, timing := range []string{"fetching", "completed"} {
+		t.Run(timing, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cache := NewCardImageCache()
+				g := cache.active.Load()
+				defer g.cancel()
+				art := Artwork{ID: "late-preview"}
+				src := generateTestCardImage(CardLargeWidth, CardLargeHeight)
+				resume := make(chan struct{})
+				g.sources = cardImageIndex{art.ID: {func() (image.Image, error) {
+					<-resume
+					return src, nil
+				}}}
+				cache.Enqueue(art)
+				synctest.Wait()
+				if timing == "completed" {
+					close(resume)
+					synctest.Wait()
+				}
+				held, err := g.view(art, CardViewLarge)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if timing == "fetching" {
+					close(resume)
+					synctest.Wait()
+				}
+				cache.Update()
+				entry := g.entries[art.ID]
+				if entry.pending == nil || entry.views[CardViewLarge].ready {
+					t.Fatal("normal preload did not schedule a higher-resolution preview")
+				}
+				if _, ok := cache.Get(art.ID); !ok {
+					t.Fatal("normal artwork unavailable during preview upgrade")
+				}
+				synctest.Wait()
+				if len(g.completed) != 1 {
+					t.Fatalf("expected one follow-up, got %d", len(g.completed))
+				}
+				result := <-g.completed
+				if result.large == nil || result.large.Bounds() != src.Bounds() {
+					t.Fatal("follow-up did not produce high-resolution artwork")
+				}
+				g.completed <- result
+				cache.Update()
+				got, err := g.view(art, CardViewLarge)
+				if err != nil || got != held || !entry.views[CardViewLarge].ready || entry.pending != nil {
+					t.Fatal("preview was not upgraded in place")
+				}
+			})
+		})
+	}
 }

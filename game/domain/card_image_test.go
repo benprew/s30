@@ -163,7 +163,7 @@ func TestEvictedArtworkReleasesIdleEntries(t *testing.T) {
 	g.full.limit = 2
 	src := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	for i := range cardImageLimit + 3 {
-		g.publish(g.entry(strconv.Itoa(i)), src)
+		g.publish(g.entry(strconv.Itoa(i)), src, nil)
 	}
 	if n := len(g.entries); n > 2+cardImageLimit {
 		t.Fatalf("cache kept %d entries for two images", n)
@@ -191,5 +191,33 @@ func TestEvictedSourceCanBeLoadedAgain(t *testing.T) {
 	}
 	if _, ok := c.Get(art.ID); !ok {
 		t.Fatal("evicted image was not restored")
+	}
+}
+
+func TestLargePreviewCacheIsIndependent(t *testing.T) {
+	c := NewCardImageCache()
+	g := c.active.Load()
+	defer g.cancel()
+	g.large.limit = 2
+	g.variants.limit = 1
+	src := image.NewRGBA(image.Rect(0, 0, CardFullWidth, CardFullHeight))
+	c.Cache("small", src)
+	mini, _ := g.view(Artwork{ID: "small"}, CardViewArtMini)
+	for _, id := range []string{"a", "b", "c"} {
+		art := Artwork{ID: id}
+		held, err := g.view(art, CardViewLarge)
+		if err != nil || held.Bounds().Size() != image.Pt(CardLargeWidth, CardLargeHeight) {
+			t.Fatalf("large preview: %v, %v", held, err)
+		}
+		c.Cache(id, src)
+		if g.entries[id].views[CardViewLarge].live.Value() != held || !g.entries[id].views[CardViewLarge].ready {
+			t.Fatal("direct replacement lost the large preview")
+		}
+	}
+	if g.large.Len() != 2 || g.entries["a"].views[CardViewLarge].element != nil {
+		t.Fatal("oldest large preview should be evicted")
+	}
+	if g.variants.Len() != 1 || g.variants.Front().Value.(retainedView).image != mini {
+		t.Fatal("previews evicted a small image")
 	}
 }
