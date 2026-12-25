@@ -7,7 +7,6 @@ import (
 
 	"github.com/benprew/mage-go/pkg/mage"
 	"github.com/benprew/mage-go/pkg/mage/interactive"
-	"github.com/hajimehoshi/ebiten/v2"
 )
 
 type exactTwoTarget struct {
@@ -152,7 +151,6 @@ func TestTargetingRaiseDead_AutoOpensGraveyardAndSelectsGraveyardCreature(t *tes
 		self:             self,
 		opponent:         opponent,
 		lastMsg:          &interactive.GameMsg{State: state},
-		doneBtn:          [3]*ebiten.Image{ebiten.NewImage(50, 20), ebiten.NewImage(50, 20), ebiten.NewImage(50, 20)},
 		pendingAttackers: make(map[uuid.UUID]bool),
 		pendingBlockers:  make(map[uuid.UUID]uuid.UUID),
 		cardActions:      make(map[uuid.UUID][]interactive.ActionOption),
@@ -240,7 +238,6 @@ func TestTargetingRaiseDeadShowsOnlyLegalGraveyardCards(t *testing.T) {
 		self:             self,
 		opponent:         &duelPlayer{name: "Opponent"},
 		lastMsg:          &interactive.GameMsg{State: state},
-		doneBtn:          [3]*ebiten.Image{ebiten.NewImage(50, 20), ebiten.NewImage(50, 20), ebiten.NewImage(50, 20)},
 		pendingAttackers: make(map[uuid.UUID]bool),
 		pendingBlockers:  make(map[uuid.UUID]uuid.UUID),
 		cardActions:      make(map[uuid.UUID][]interactive.ActionOption),
@@ -304,7 +301,6 @@ func TestTargetingAnimateDead_ShowsCreaturesInAllGraveyards(t *testing.T) {
 		self:             self,
 		opponent:         opponent,
 		lastMsg:          &interactive.GameMsg{State: state},
-		doneBtn:          [3]*ebiten.Image{ebiten.NewImage(50, 20), ebiten.NewImage(50, 20), ebiten.NewImage(50, 20)},
 		pendingAttackers: make(map[uuid.UUID]bool),
 		pendingBlockers:  make(map[uuid.UUID]uuid.UUID),
 		cardActions:      make(map[uuid.UUID][]interactive.ActionOption),

@@ -134,6 +134,10 @@ type xChooserBounds struct {
 func (s *DuelScreen) xChooserLayout(W, H, cardH int) xChooserBounds {
 	const titleH, stepH, stepW, valueW, gap = 30, 40, 44, 120, 8
 	button := s.xConfirmButton.Normal.Bounds()
+	maxCardH := max(0, H-titleH-stepH-button.Dy()-2*gap-24)
+	if cardH > maxCardH {
+		cardH = maxCardH
+	}
 	totalH := titleH + cardH + gap + stepH + gap + button.Dy()
 	titleY := max(12, (H-totalH)/2)
 	cardY := titleY + titleH
@@ -178,11 +182,7 @@ func (s *DuelScreen) updateXChoosingUI(W, H int) {
 		return
 	}
 
-	img := s.previewImage()
-	cardH := 0
-	if img != nil {
-		cardH = img.Bounds().Dy()
-	}
+	_, cardH := s.previewFullCard()
 
 	layout := s.xChooserLayout(W, H, cardH)
 	s.xConfirmButton.MoveTo(layout.confirm.Min.X, layout.confirm.Min.Y)
@@ -248,11 +248,7 @@ func (s *DuelScreen) drawXChoosingUI(screen *ebiten.Image, W, H int) {
 
 	vector.FillRect(screen, 0, 0, float32(W), float32(H), color.RGBA{0, 0, 0, 160}, false)
 
-	img := s.previewImage()
-	cardH := 0
-	if img != nil {
-		cardH = img.Bounds().Dy()
-	}
+	img, cardH := s.previewFullCard()
 	layout := s.xChooserLayout(W, H, cardH)
 	titleText := "Choose X"
 	count := len(s.xChoosingTargets)

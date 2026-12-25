@@ -11,18 +11,19 @@ var phaseSteps = [phaseCount][]core.PhaseStep{
 	{core.PostcombatMain}, {core.Cleanup}, {core.EndStep},
 }
 
-func phaseButtonBounds(idx int, own bool) image.Rectangle {
+func phaseButtonBoundsAt(phaseX, idx int, own bool) image.Rectangle {
 	pos := phasePOS(idx, own)
-	return image.Rect(253, pos.Y+4, 288, pos.Y+44)
+	return image.Rect(phaseX+3, pos.Y+4, phaseX+38, pos.Y+44)
 }
 
 func (s *DuelScreen) handlePhaseClick(x, y int) bool {
 	if s.human == nil {
 		return false
 	}
+	phaseX := s.currentLayout().phaseX
 	for _, own := range []bool{false, true} {
 		for idx, steps := range phaseSteps {
-			if !image.Pt(x, y).In(phaseButtonBounds(idx, own)) {
+			if !image.Pt(x, y).In(phaseButtonBoundsAt(phaseX, idx, own)) {
 				continue
 			}
 			stop := !s.human.PhaseStop(steps[0], own)

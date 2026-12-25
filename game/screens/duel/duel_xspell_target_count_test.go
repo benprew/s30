@@ -7,7 +7,6 @@ import (
 
 	"github.com/benprew/mage-go/pkg/mage"
 	"github.com/benprew/mage-go/pkg/mage/interactive"
-	"github.com/hajimehoshi/ebiten/v2"
 )
 
 func TestXSpellChoosesTargetsBeforeXWhenLimitsDependOnTargetCount(t *testing.T) {
@@ -39,7 +38,6 @@ func TestXSpellChoosesTargetsBeforeXWhenLimitsDependOnTargetCount(t *testing.T) 
 			s := &DuelScreen{
 				human:       human,
 				cardActions: map[uuid.UUID][]interactive.ActionOption{action.CardID: {action}},
-				doneBtn:     [3]*ebiten.Image{ebiten.NewImage(10, 10)},
 			}
 
 			s.performCardAction(action.CardID, action.CardName)
@@ -60,7 +58,8 @@ func TestXSpellChoosesTargetsBeforeXWhenLimitsDependOnTargetCount(t *testing.T) 
 				t.Fatalf("selected targets %v, want %v", s.selectedTargetIDs, selected)
 			}
 
-			s.updateTargetingMouse(duelBoardX+2, duelMsgY, true)
+			done := s.currentLayout().doneRect
+			s.updateTargetingMouse(done.Min.X+done.Dx()/2, done.Min.Y+done.Dy()/2, true)
 			if !s.isChoosingX() || s.targetingCardID != uuid.Nil() || s.xMaxValue != tc.wantMaxX {
 				t.Fatalf("Done must open the X chooser with max X=%d, got %d", tc.wantMaxX, s.xMaxValue)
 			}

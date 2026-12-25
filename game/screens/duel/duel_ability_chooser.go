@@ -54,7 +54,7 @@ func (s *DuelScreen) isChoosingAbility() bool {
 	return s.abilityChoosingActions != nil
 }
 
-func (s *DuelScreen) updateAbilityChoosingUI() {
+func (s *DuelScreen) updateAbilityChoosingUI(W, H int) {
 	for i := range s.abilityButtons {
 		key := ebiten.Key1 + ebiten.Key(i)
 		if i < 9 && inpututil.IsKeyJustPressed(key) {
@@ -68,15 +68,11 @@ func (s *DuelScreen) updateAbilityChoosingUI() {
 		btnW = s.abilityButtons[0].Normal.Bounds().Dx()
 	}
 
-	img := s.previewImage()
-	cardH := 0
-	if img != nil {
-		cardH = img.Bounds().Dy()
-	}
+	_, cardH := s.previewFullCard()
 
-	centerX := 512
+	centerX := W / 2
 	titleH := 30
-	cardTopY := 768/2 - (cardH+titleH+len(s.abilityButtons)*40)/2
+	cardTopY := max(12, H/2-(cardH+titleH+10+len(s.abilityButtons)*40)/2)
 	btnStartY := cardTopY + titleH + cardH + 10
 
 	for i, btn := range s.abilityButtons {
@@ -84,7 +80,7 @@ func (s *DuelScreen) updateAbilityChoosingUI() {
 		btnY := btnStartY + i*40
 		btn.MoveTo(btnX, btnY)
 		opts := &ebiten.DrawImageOptions{}
-		btn.Update(opts, 1.0, 1024, 768)
+		btn.Update(opts, 1.0, W, H)
 		if btn.IsClicked() {
 			s.selectAbility(i)
 			return
@@ -127,14 +123,10 @@ func (s *DuelScreen) drawAbilityChoosingUI(screen *ebiten.Image, W, H int) {
 
 	centerX := float64(W) / 2
 
-	img := s.previewImage()
-	cardH := 0
-	if img != nil {
-		cardH = img.Bounds().Dy()
-	}
+	img, cardH := s.previewFullCard()
 	titleH := 30
 	totalH := titleH + cardH + 10 + len(s.abilityButtons)*40
-	startY := float64(H)/2 - float64(totalH)/2
+	startY := float64(max(12, H/2-totalH/2))
 
 	title := elements.NewText(24, "Choose Ability", 0, int(startY))
 	title.HAlign = elements.AlignCenter

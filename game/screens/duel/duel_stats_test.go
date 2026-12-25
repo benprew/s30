@@ -42,7 +42,7 @@ func TestCardPreviewStatsTextPositionRightAlignsMeasuredText(t *testing.T) {
 	pos := image.Point{X: 7, Y: 11}
 	size := image.Point{X: 225, Y: 315}
 
-	got := cardPreviewStatsTextPosition(pos, size, 58.7)
+	got := cardPreviewStatsTextPosition(image.Rectangle{Min: pos, Max: pos.Add(size)}, 58.7, 1)
 	want := image.Point{
 		X: pos.X + size.X - 59 - cardPreviewStatsRightPadding,
 		Y: pos.Y + size.Y - cardPreviewStatsBottomInset,

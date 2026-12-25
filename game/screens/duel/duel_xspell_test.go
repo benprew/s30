@@ -37,6 +37,14 @@ func TestXChooserLayoutFitsWithinScreenForLargeX(t *testing.T) {
 	if layout.minus.Max.X > layout.value.Min.X || layout.value.Max.X > layout.plus.Min.X {
 		t.Errorf("expected minus, value, and plus in order without overlap, got %+v", layout)
 	}
+
+	mobileScreen := image.Rect(0, 0, 1680, 768)
+	mobileLayout := s.xChooserLayout(mobileScreen.Dx(), mobileScreen.Dy(), 684)
+	for _, bounds := range []image.Rectangle{mobileLayout.minus, mobileLayout.value, mobileLayout.plus, mobileLayout.confirm} {
+		if bounds.Empty() || !bounds.In(mobileScreen) {
+			t.Errorf("mobile control bounds %v must fit inside %v", bounds, mobileScreen)
+		}
+	}
 }
 
 func TestXChooserMouseAdjustsAndConfirmsValue(t *testing.T) {

@@ -90,7 +90,7 @@ func TestPhaseStopClicks(t *testing.T) {
 	s.human.EnablePhaseStops()
 	for _, own := range []bool{false, true} {
 		for idx := range phaseCount {
-			bounds := phaseButtonBounds(idx, own)
+			bounds := phaseButtonBoundsAt(s.currentLayout().phaseX, idx, own)
 			p := bounds.Min.Add(image.Pt(5, 5))
 			before := s.human.PhaseStop(phaseSteps[idx][0], own)
 			if !s.handlePhaseClick(p.X, p.Y) {

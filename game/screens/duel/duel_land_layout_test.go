@@ -36,12 +36,17 @@ func TestBattlefieldLandGroups(t *testing.T) {
 				}
 				s.drawBattlefield(screen, dp, ps, time.Now())
 
-				untappedRight, tappedLeft := 0, dp.handX
+				dl := s.currentLayout()
+				rightLimit := dl.boardX + dl.boardW
+				if dp == s.opponent {
+					rightLimit = dp.handX
+				}
+				untappedRight, tappedLeft := 0, rightLimit
 				rowY := s.cardPositions[ps.Battlefield[0].ID].Y
 				for _, land := range ps.Battlefield {
 					pos := s.cardPositions[land.ID]
 					w, _ := fieldCardSize(land.Tapped)
-					if pos.Y != rowY || pos.X < duelBoardX || pos.X+w > dp.handX {
+					if pos.Y != rowY || pos.X < duelBoardX || pos.X+w > rightLimit {
 						t.Fatalf("%s land at %v is outside the land row", dp.name, pos)
 					}
 					if land.Tapped {

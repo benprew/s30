@@ -11,15 +11,16 @@ import (
 
 func TestSpellCastAnimationEasesToMagnifierAndHolds(t *testing.T) {
 	start := time.Now()
+	preview := computeDuelLayout(1024).previewRect
 	animation := newSpellCastAnimation(uuid.New(), "Lightning Bolt", image.Rect(900, 600, 1000, 683), start)
 
-	atStart := animation.frame(start, 1024, 768)
+	atStart := animation.frame(start, preview)
 	if atStart.bounds != (spellAnimationBounds{900, 600, 100, 83}) {
 		t.Fatalf("start bounds = %+v", atStart.bounds)
 	}
 
-	mid := animation.frame(start.Add(spellAnimationMoveDuration/2), 1024, 768)
-	magnifier := animation.frame(start.Add(spellAnimationMoveDuration), 1024, 768)
+	mid := animation.frame(start.Add(spellAnimationMoveDuration/2), preview)
+	magnifier := animation.frame(start.Add(spellAnimationMoveDuration), preview)
 	if magnifier.bounds != (spellAnimationBounds{0, 188, 245, 342}) {
 		t.Fatalf("arrival bounds = %+v, want magnifier bounds", magnifier.bounds)
 	}
@@ -31,7 +32,7 @@ func TestSpellCastAnimationEasesToMagnifierAndHolds(t *testing.T) {
 		t.Fatalf("ease-out midpoint width = %f, want past linear midpoint", mid.bounds.width)
 	}
 
-	held := animation.frame(start.Add(spellAnimationMoveDuration+spellAnimationHoldDuration), 1024, 768)
+	held := animation.frame(start.Add(spellAnimationMoveDuration+spellAnimationHoldDuration), preview)
 	if held.bounds != magnifier.bounds {
 		t.Fatalf("hold bounds = %+v, want magnifier %+v", held.bounds, magnifier.bounds)
 	}
@@ -39,18 +40,19 @@ func TestSpellCastAnimationEasesToMagnifierAndHolds(t *testing.T) {
 
 func TestSpellCastAnimationEasesFromMagnifierToDestination(t *testing.T) {
 	start := time.Now()
+	preview := computeDuelLayout(1024).previewRect
 	animation := newSpellCastAnimation(uuid.New(), "Grizzly Bears", image.Rect(900, 600, 1000, 683), start)
 	destination := image.Rect(400, 470, 500, 553)
 	animation.resolve(destination, start.Add(spellAnimationMoveDuration+spellAnimationHoldDuration))
 
-	magnifier := animation.frame(animation.resolvedAt, 1024, 768)
-	mid := animation.frame(animation.resolvedAt.Add(spellAnimationMoveDuration/2), 1024, 768)
+	magnifier := animation.frame(animation.resolvedAt, preview)
+	mid := animation.frame(animation.resolvedAt.Add(spellAnimationMoveDuration/2), preview)
 	linearMidX := (magnifier.bounds.x + float64(destination.Min.X)) / 2
 	if mid.bounds.x <= linearMidX {
 		t.Fatalf("ease-out exit midpoint x = %f, want past linear midpoint %f", mid.bounds.x, linearMidX)
 	}
 
-	end := animation.frame(animation.resolvedAt.Add(spellAnimationMoveDuration), 1024, 768)
+	end := animation.frame(animation.resolvedAt.Add(spellAnimationMoveDuration), preview)
 	if end.bounds != (spellAnimationBounds{400, 470, 100, 83}) || !end.complete {
 		t.Fatalf("end frame = %+v, want destination and complete", end)
 	}

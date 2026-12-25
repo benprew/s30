@@ -74,6 +74,7 @@ type testGame struct {
 	memoryReport  string
 	memorySamples []duelMemorySample
 	memoryStart   runtime.MemStats
+	width         int
 }
 
 type duelMemorySample struct {
@@ -115,7 +116,7 @@ func (g *testGame) Update() error {
 		g.reportMemoryStats()
 	}
 
-	name, _, err := g.duelScreen.Update(1024, 768, 1.0)
+	name, _, err := g.duelScreen.Update(g.width, screenui.BaseScreenH, 1.0)
 	if err != nil {
 		return err
 	}
@@ -148,11 +149,12 @@ func (g *testGame) Draw(screen *ebiten.Image) {
 	if g.duelScreen == nil { // needed for finishMemorySample
 		return
 	}
-	g.duelScreen.Draw(screen, 1024, 768, 1.0)
+	g.duelScreen.Draw(screen, g.width, screenui.BaseScreenH, 1.0)
 }
 
-func (g *testGame) Layout(_, _ int) (int, int) {
-	return 1024, 768
+func (g *testGame) Layout(outsideWidth, outsideHeight int) (int, int) {
+	g.width = screenui.LayoutWidth(outsideWidth, outsideHeight)
+	return g.width, screenui.BaseScreenH
 }
 
 func (g *testGame) reportMemoryStats() {
@@ -305,6 +307,7 @@ func main() {
 	}
 
 	g := &testGame{
+		width:        screenui.BaseScreenW,
 		memoryReport: *memoryReport,
 		newDuel:      newDuel,
 		maxFrames:    *profileFrames,
@@ -327,10 +330,13 @@ func main() {
 		}
 	}()
 
-	ebiten.SetWindowSize(1024, 768)
+	ebiten.SetWindowSize(1366, 768)
+	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	ebiten.SetWindowTitle("Duel Test - X Spells")
 	if *headless {
 		ebiten.SetWindowVisible(false)
+	} else {
+		ebiten.MaximizeWindow()
 	}
 	if *fast {
 		ebiten.SetTPS(1000)

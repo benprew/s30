@@ -8,7 +8,6 @@ import (
 	"uuid"
 
 	"github.com/benprew/mage-go/pkg/mage/interactive"
-	"github.com/benprew/s30/game/domain"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/tanema/gween"
 	"github.com/tanema/gween/ease"
@@ -17,8 +16,6 @@ import (
 const (
 	spellAnimationMoveDuration = 300 * time.Millisecond
 	spellAnimationHoldDuration = 200 * time.Millisecond
-	spellAnimationCardWidth    = 245.0
-	spellAnimationCardHeight   = 342.0
 )
 
 type spellAnimationBounds struct {
@@ -63,13 +60,8 @@ func (a *spellCastAnimation) resolve(destination image.Rectangle, now time.Time)
 	a.resolved = true
 }
 
-func (a *spellCastAnimation) frame(now time.Time, _, _ int) spellAnimationFrame {
-	magnifier := spellAnimationBounds{
-		x:      cardPreviewX,
-		y:      cardPreviewY,
-		width:  spellAnimationCardWidth,
-		height: spellAnimationCardHeight,
-	}
+func (a *spellCastAnimation) frame(now time.Time, magnifierRect image.Rectangle) spellAnimationFrame {
+	magnifier := rectangleAnimationBounds(magnifierRect)
 	source := rectangleAnimationBounds(a.source)
 
 	enterElapsed := max(now.Sub(a.startedAt), 0)
@@ -160,21 +152,26 @@ func stackItemIDs(msg *interactive.GameMsg) map[uuid.UUID]bool {
 }
 
 func (s *DuelScreen) spellAnimationSource(prev *interactive.GameMsg, item interactive.StackItemState, id uuid.UUID) image.Rectangle {
+	if item.Controller == "You" {
+		if prev != nil && prev.State != nil {
+			hand := handDisplayOrder(prev.State.You.Hand)
+			if index := handIndexByID(hand, id); index >= 0 {
+				return s.selfHandCardRect(index, len(hand))
+			}
+		}
+		tray := s.currentLayout().handRect
+		x := tray.Min.X + max(0, (tray.Dx()-fieldCardW)/2)
+		return image.Rect(x, tray.Min.Y, x+fieldCardW, tray.Min.Y+fieldCardH)
+	}
+
 	dp := s.opponent
 	var hand []interactive.CardState
-	if item.Controller == "You" {
-		dp = s.self
-	}
 	if prev != nil && prev.State != nil {
-		if item.Controller == "You" {
-			hand = handDisplayOrder(prev.State.You.Hand)
-		} else {
-			hand = handDisplayOrder(prev.State.Opponent.Hand)
-		}
+		hand = handDisplayOrder(prev.State.Opponent.Hand)
 	}
 
 	width, height, panelHeight := fieldCardW, fieldCardH, 0
-	panelX, panelY := duelHandX, 384
+	panelX, panelY := s.currentLayout().handX, 384
 	if dp != nil {
 		panelX, panelY = dp.handX, dp.handY
 		if dp.handBg != nil {
@@ -251,18 +248,18 @@ func (s *DuelScreen) spellBattlefieldDestination(state *interactive.GameState, i
 
 func (s *DuelScreen) spellIsAnimating(id uuid.UUID, now time.Time) bool {
 	animation := s.spellAnimations[id]
-	return animation != nil && !animation.frame(now, 1024, 768).complete
+	return animation != nil && !animation.frame(now, s.currentLayout().previewRect).complete
 }
 
 func (s *DuelScreen) pruneSpellAnimations(now time.Time) {
 	for id, animation := range s.spellAnimations {
-		if animation.frame(now, 1024, 768).complete {
+		if animation.frame(now, s.currentLayout().previewRect).complete {
 			delete(s.spellAnimations, id)
 		}
 	}
 }
 
-func (s *DuelScreen) drawSpellAnimations(screen *ebiten.Image, W, H int) {
+func (s *DuelScreen) drawSpellAnimations(screen *ebiten.Image) {
 	now := time.Now()
 	animations := make([]*spellCastAnimation, 0, len(s.spellAnimations))
 	for _, animation := range s.spellAnimations {
@@ -271,8 +268,9 @@ func (s *DuelScreen) drawSpellAnimations(screen *ebiten.Image, W, H int) {
 	sort.Slice(animations, func(i, j int) bool {
 		return animations[i].startedAt.Before(animations[j].startedAt)
 	})
+	dl := s.currentLayout()
 	for _, animation := range animations {
-		frame := animation.frame(now, W, H)
+		frame := animation.frame(now, dl.previewRect)
 		if frame.complete {
 			continue
 		}
@@ -280,12 +278,12 @@ func (s *DuelScreen) drawSpellAnimations(screen *ebiten.Image, W, H int) {
 		if card == nil {
 			continue
 		}
-		img := s.cardArtImg(card, animation.id.String(), domain.CardViewFull)
+		img := s.cardArtImg(card, animation.id.String(), dl.previewView)
 		if img == nil {
 			continue
 		}
 		bounds := frame.bounds
-		opts := &ebiten.DrawImageOptions{}
+		opts := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
 		opts.GeoM.Scale(bounds.width/float64(img.Bounds().Dx()), bounds.height/float64(img.Bounds().Dy()))
 		opts.GeoM.Translate(math.Round(bounds.x), math.Round(bounds.y))
 		screen.DrawImage(img, opts)

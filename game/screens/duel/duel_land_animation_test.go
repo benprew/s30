@@ -43,7 +43,7 @@ func TestBattlefieldAnimatesLandTapChanges(t *testing.T) {
 		t.Fatalf("positions jumped to %v and %v, want %v and %v", forest, island, forestStart, islandStart)
 	}
 	forestEnd, islandEnd := positionsAt(s.lastMsgTime.Add(landAnimationDuration))
-	if forestEnd.X != islandStart.X || islandEnd.X != forestStart.X {
+	if forestEnd.X <= forestStart.X || islandEnd.X >= islandStart.X {
 		t.Errorf("lands settled at %v and %v, want them in the opposite groups", forestEnd, islandEnd)
 	}
 	midTime := s.lastMsgTime.Add(landAnimationDuration / 3)

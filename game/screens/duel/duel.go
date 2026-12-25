@@ -145,12 +145,21 @@ type DuelScreen struct {
 	messageBg       *ebiten.Image
 	manaPoolBg      *ebiten.Image
 
-	doneBtn        [3]*ebiten.Image
 	abilityIcons   []*ebiten.Image
 	summonSickIcon *ebiten.Image
 
-	selectedCardIdx int
-	preview         *cardPreview
+	selectedCardIdx    int
+	selectedHandCardID uuid.UUID
+	hoveredHandCardID  uuid.UUID
+	handDockActivity   float64
+	handDockFocus      float64
+	scrubbingHand      bool
+	draggingHandCardID uuid.UUID
+	draggingHandName   string
+	draggingHandIsLand bool
+	draggingHandPos    image.Point
+	draggingHandOffset image.Point
+	preview            *cardPreview
 
 	cardPositions map[uuid.UUID]image.Point
 
@@ -236,11 +245,15 @@ type DuelScreen struct {
 	questWarnings        []string
 	questProgressApplied bool
 	arenaOutcome         func(bool) (screenui.ScreenName, screenui.Screen, error)
+	layout               duelLayout
 }
 
 func (s *DuelScreen) IsFramed() bool { return false }
 
 func (s *DuelScreen) IsOverlay() bool { return false }
+
+// SupportsWidescreen enables dynamic virtual width for the duel screen.
+func (s *DuelScreen) SupportsWidescreen() bool { return true }
 
 // EnableAutoPlay lets the duel UI drive the human seat with the same adaptive
 // strategy used by the opponent. It is intended for unattended profiling and
@@ -283,7 +296,7 @@ func NewDuelScreen(player *domain.Player, enemy *domain.Enemy, lvl *world.Level,
 	s.self.handX = duelHandX
 	s.self.handY = 430
 	s.opponent.handX = duelHandX
-	s.opponent.handY = 310
+	s.opponent.handY = 298
 
 	s.initMulligan()
 
@@ -1059,6 +1072,18 @@ func (s *DuelScreen) getDomainCard(name string) *domain.Card {
 	return s.cardImageMap[name]
 }
 
+func loadBoardBackground(colorName string) *ebiten.Image {
+	terrain := loadDuelImage(fmt.Sprintf("Terr_%smana.pic.png", colorName))
+	if terrain == nil {
+		return nil
+	}
+	scaled := imageutil.ScaleImageInd(terrain, 1.02, 1.01)
+	b := scaled.Bounds()
+	b.Min.X += 4
+	b.Max.X -= 4
+	return imageutil.TileImage(scaled.SubImage(b).(*ebiten.Image), computeDuelLayout(screenui.MaxScreenW).boardW, b.Dy())
+}
+
 func (s *DuelScreen) loadImages() {
 	playerColor := colorNameForDeck(s.player.PrimaryColor)
 	enemyColor := colorNameForDeck(s.enemy.Character.PrimaryColor)
@@ -1074,12 +1099,12 @@ func (s *DuelScreen) loadImages() {
 			}
 		}
 	}
-	s.self.boardBg = imageutil.ScaleImageInd(loadDuelImage(fmt.Sprintf("Terr_%smana.pic.png", playerColor)), 1.02, 1.01)
+	s.self.boardBg = loadBoardBackground(playerColor)
 	s.self.handBg = loadDuelImage(fmt.Sprintf("Hand_%s.pic.png", playerColor))
 	s.self.graveyardImg = loadDuelImage(fmt.Sprintf("Grave_%s.pic.png", playerColor))
 	s.self.lifeBg = imageutil.ScaleImageInd(loadDuelImage(fmt.Sprintf("Life_%spict.pic.png", playerColor)), 1, 1.09)
 
-	s.opponent.boardBg = imageutil.ScaleImageInd(loadDuelImage(fmt.Sprintf("Terr_%smana.pic.png", enemyColor)), 1.02, 1.01)
+	s.opponent.boardBg = loadBoardBackground(enemyColor)
 	s.opponent.handBg = loadDuelImage(fmt.Sprintf("Hand_%s.pic.png", enemyColor))
 	s.opponent.graveyardImg = loadDuelImage(fmt.Sprintf("Grave_%s.pic.png", enemyColor))
 	s.opponent.lifeBg = imageutil.ScaleImageInd(loadDuelImage(fmt.Sprintf("Life_%spict.pic.png", enemyColor)), 1, 1.09)
@@ -1099,13 +1124,6 @@ func (s *DuelScreen) loadImages() {
 	s.bigCardBg = loadDuelImage("Winbk_Bigcard.pic.png")
 	s.spellChainBg = loadDuelImage("Winbk_Spellchain.pic.png")
 	s.messageBg = loadDuelImage("Winbk_Telluser.pic.png")
-
-	statbutt, err := imageutil.LoadAssetSpriteSheet(16, 1, assets.PathStatbutt)
-	if err != nil {
-		fmt.Printf("Error loading Statbutt sprite sheet: %v\n", err)
-		return
-	}
-	s.doneBtn = [3]*ebiten.Image{statbutt[0][11], statbutt[0][12], statbutt[0][13]}
 
 	if sprites, err := imageutil.LoadAssetSpriteSheet(1, 18, assets.DirDuel+"/Abilities.pic.png"); err == nil {
 		s.abilityIcons = make([]*ebiten.Image, 18)
@@ -1230,7 +1248,7 @@ func colorNameForDeck(primaryColor string) string {
 }
 
 const (
-	duelScreenH        = 768
+	duelScreenH        = screenui.BaseScreenH
 	duelPhaseX         = 0
 	duelBoardX         = 293
 	duelBoardW         = 721
@@ -1241,6 +1259,7 @@ const (
 )
 
 func (s *DuelScreen) Update(W, H int, scale float64) (screenui.ScreenName, screenui.Screen, error) {
+	s.syncLayout(W)
 	if s.concedeConfirm {
 		return s.updateConcedeConfirmation(W, H)
 	}
@@ -1307,7 +1326,7 @@ func (s *DuelScreen) Update(W, H int, scale float64) (screenui.ScreenName, scree
 	}
 
 	if s.isChoosingAbility() {
-		s.updateAbilityChoosingUI()
+		s.updateAbilityChoosingUI(W, H)
 		return screenui.DuelScr, nil, nil
 	}
 
@@ -1339,16 +1358,31 @@ func (s *DuelScreen) Update(W, H int, scale float64) (screenui.ScreenName, scree
 
 	pointerPosition := ui.Position()
 	mx, my := pointerPosition.X, pointerPosition.Y
+	s.syncSelfHandSelection()
+	if s.updateHandDrag() {
+		s.updateHandDock(mx, my, ui.TouchInput())
+		return screenui.DuelScr, nil, nil
+	}
+	s.updateHandDock(mx, my, ui.TouchInput())
 	clicked := ui.Click(image.Rect(0, 0, W, H))
 	if clicked && s.handlePhaseClick(mx, my) {
+		s.selectedHandCardID = uuid.Nil()
 		return screenui.DuelScr, nil, nil
 	}
 
 	if s.targetingCardID != uuid.Nil() {
+		s.selectedHandCardID = uuid.Nil()
+		s.hoveredHandCardID = uuid.Nil()
 		s.updateTargetingMouse(mx, my, clicked)
 	} else {
 		s.updateMouse(mx, my, clicked)
-		s.updateHoverPreview(mx, my)
+		if ui.TouchInput() {
+			s.hoveredHandCardID = uuid.Nil()
+		} else if !image.Pt(mx, my).In(s.currentLayout().previewRect) {
+			s.updateHoverPreview(mx, my)
+		} else {
+			s.hoveredHandCardID = uuid.Nil()
+		}
 	}
 
 	if ui.SecondaryClick() {
@@ -1462,6 +1496,10 @@ func (s *DuelScreen) handleEscape() {
 		s.exitXChoosingMode()
 		return
 	}
+	if s.selectedHandCardID != uuid.Nil() || s.draggingHandCardID != uuid.Nil() {
+		s.clearHandInteraction()
+		return
+	}
 	if s.targetingCardID == uuid.Nil() {
 		s.concedeConfirm = true
 		return
@@ -1550,6 +1588,7 @@ func permRowFor(perm interactive.PermanentState) permRow {
 }
 
 type fieldRowLayout struct {
+	leftX       int
 	y           int
 	spacing     int
 	tappedStart int
@@ -1560,7 +1599,7 @@ func (layout fieldRowLayout) position(index int) image.Point {
 	if index >= layout.tappedStart {
 		return image.Pt(layout.tappedX+(index-layout.tappedStart)*layout.spacing, layout.y)
 	}
-	return image.Pt(fieldRowLeft+index*layout.spacing, layout.y)
+	return image.Pt(layout.leftX+index*layout.spacing, layout.y)
 }
 
 func (s *DuelScreen) fieldRowLayout(dp *duelPlayer, row permRow, perms []interactive.PermanentState) fieldRowLayout {
@@ -1569,15 +1608,24 @@ func (s *DuelScreen) fieldRowLayout(dp *duelPlayer, row permRow, perms []interac
 		rowH   = fieldCardH + rowGap
 		totalH = 3*fieldCardH + 2*rowGap
 	)
-	playerPad := (duelScreenH - duelPlayerBoardY - totalH) / 2
-	y := duelPlayerBoardY + playerPad + int(row)*rowH
+	dl := s.currentLayout()
+	var y int
 	if dp == s.opponent {
 		topPad := (duelMsgY - totalH) / 2
 		y = duelOpponentBoardY + topPad + int(permRowLand-row)*rowH
+	} else {
+		switch row {
+		case permRowCreature:
+			y = 406
+		case permRowOther:
+			y = 506
+		default:
+			y = 562
+		}
 	}
 
 	count := len(perms)
-	layout := fieldRowLayout{y: y, tappedStart: count}
+	layout := fieldRowLayout{leftX: dl.boardX + 30, y: y, tappedStart: count}
 	maxSpacing := 35
 	if row == permRowLand {
 		for i, perm := range perms {
@@ -1590,8 +1638,11 @@ func (s *DuelScreen) fieldRowLayout(dp *duelPlayer, row permRow, perms []interac
 		tapped := count - untapped
 		untappedSteps := max(0, untapped-1)
 		tappedSteps := max(0, tapped-1)
-		const rightX = duelHandX - 16
-		availableW := rightX - fieldRowLeft
+		rightX := dl.boardX + dl.boardW - 16
+		if dp == s.opponent {
+			rightX = dl.handX - 16
+		}
+		availableW := rightX - layout.leftX
 		if untapped > 0 {
 			availableW -= fieldCardW
 		}
@@ -1609,7 +1660,7 @@ func (s *DuelScreen) fieldRowLayout(dp *duelPlayer, row permRow, perms []interac
 	if row == permRowCreature {
 		maxSpacing = 120
 	}
-	availableW := duelBoardX + duelBoardW - fieldRowLeft - fieldCardW
+	availableW := dl.boardX + dl.boardW - layout.leftX - fieldCardW
 	layout.spacing = min(maxSpacing, availableW/max(1, count-1))
 	return layout
 }
@@ -1774,7 +1825,7 @@ func (s *DuelScreen) fieldPermAtPoint(mx, my int, dp *duelPlayer) *interactive.P
 	}
 	point := image.Pt(mx, my)
 	now := time.Now()
-	for _, row := range allPermRows {
+	for _, row := range slices.Backward(allPermRows) {
 		perms := s.fieldPerms(ps, row)
 		layout := s.fieldRowLayout(dp, row, perms)
 		for i := len(perms) - 1; i >= 0; i-- {
@@ -1848,16 +1899,19 @@ func (s *DuelScreen) panelCardH(dp *duelPlayer) int {
 	return 51
 }
 
-// toggleHand collapses or expands the player's hand. Collapsing hides the hand
-// card list so it no longer covers the player's attackers during combat, while
-// the header bar stays visible so the hand can be expanded again.
+// toggleHand collapses or expands the player's hand so cards beneath it can be inspected.
 func (s *DuelScreen) toggleHand() {
 	s.handCollapsed = !s.handCollapsed
+	if s.handCollapsed {
+		s.clearHandInteraction()
+	}
 }
 
-// pointInHandHeader reports whether the point is over the hand header bar, which
-// stays clickable in both collapsed and expanded states to toggle the hand.
+// pointInHandHeader reports whether the point is over the hand toggle control.
 func (s *DuelScreen) pointInHandHeader(mx, my int, dp *duelPlayer) bool {
+	if dp == s.self {
+		return image.Pt(mx, my).In(s.currentLayout().handToggleRect)
+	}
 	w := s.panelCardW(dp)
 	headerH := s.panelCardH(dp)
 	return mx >= dp.handX && mx < dp.handX+w &&
@@ -1865,8 +1919,11 @@ func (s *DuelScreen) pointInHandHeader(mx, my int, dp *duelPlayer) bool {
 }
 
 func (s *DuelScreen) handCardIdxAtPoint(mx, my, panelX, panelY int, count int, dp *duelPlayer) int {
-	if dp == s.self && s.handCollapsed {
-		return -1
+	if dp == s.self {
+		if s.lastMsg == nil || s.lastMsg.State == nil {
+			return -1
+		}
+		return s.selfHandCardIndexAt(mx, my, handDisplayOrder(s.lastMsg.State.You.Hand), true)
 	}
 	headerH := s.panelCardH(dp)
 	w := s.panelCardW(dp)
@@ -1991,13 +2048,12 @@ func (s *DuelScreen) handleCardClick(mx, my int) {
 		return
 	}
 	hand := handDisplayOrder(s.lastMsg.State.You.Hand)
-	if idx := s.handCardIdxAtPoint(mx, my, s.self.handX, s.self.handY, len(hand), s.self); idx >= 0 {
+	if idx := s.selfHandCardIndexAt(mx, my, hand, true); idx >= 0 {
 		logging.Printf(logging.Duel, "HAND CLICK: idx: %d\n", idx)
-		s.selectedCardIdx = idx
-		card := hand[idx]
-		s.performCardAction(card.ID, card.Name)
+		s.handleSelfHandCardClick(hand[idx], idx, ui.TouchInput())
 		return
 	}
+	s.selectedHandCardID = uuid.Nil()
 
 	if s.isInDeclareBlockers() {
 		s.handleBlockerClick(mx, my)
@@ -2034,7 +2090,7 @@ func (s *DuelScreen) handleDamageAssignmentClick(mx, my int) {
 }
 
 func (s *DuelScreen) playerDamageControlPos(dp *duelPlayer) image.Point {
-	return image.Pt(5, s.playerLifeY(dp)+67)
+	return image.Pt(s.currentLayout().lifeX+5, s.playerLifeY(dp)+67)
 }
 
 func (s *DuelScreen) damageControlAt(mx, my int) (uuid.UUID, int) {
@@ -2125,7 +2181,7 @@ func (s *DuelScreen) handleRightClick(mx, my int) {
 		return
 	}
 	hand := handDisplayOrder(s.lastMsg.State.You.Hand)
-	if idx := s.handCardIdxAtPoint(mx, my, s.self.handX, s.self.handY, len(hand), s.self); idx >= 0 {
+	if idx := s.selfHandCardIndexAt(mx, my, hand, true); idx >= 0 {
 		s.loadCardPreviewInstance(hand[idx].Name, hand[idx].ID.String())
 		return
 	}
@@ -2146,10 +2202,12 @@ func (s *DuelScreen) updateHoverPreview(mx, my int) {
 		return
 	}
 	hand := handDisplayOrder(s.lastMsg.State.You.Hand)
-	if idx := s.handCardIdxAtPoint(mx, my, s.self.handX, s.self.handY, len(hand), s.self); idx >= 0 {
+	if idx := s.selfHandCardIndexAt(mx, my, hand, false); idx >= 0 {
+		s.hoveredHandCardID = hand[idx].ID
 		s.loadCardPreviewInstance(hand[idx].Name, hand[idx].ID.String())
 		return
 	}
+	s.hoveredHandCardID = uuid.Nil()
 
 	if perm := s.fieldPermAtPoint(mx, my, s.self); perm != nil {
 		s.loadCardPreview(perm.Name, perm)
@@ -2375,19 +2433,16 @@ func (s *DuelScreen) updateTargetingMouse(mx, my int, clicked bool) {
 		return
 	}
 
-	doneBounds := s.doneBtn[0].Bounds()
-	doneX := duelBoardX + 2
-	doneY := duelMsgY
-	if mx >= doneX && mx < doneX+doneBounds.Dx() && my >= doneY && my < doneY+doneBounds.Dy() {
+	dl := s.currentLayout()
+	pt := image.Pt(mx, my)
+	if pt.In(dl.doneRect) {
 		if s.submitTargetingAction() || len(s.selectedTargetIDs) == 0 {
 			s.exitTargetingMode()
 		}
 		return
 	}
 
-	msgBarTop := duelMsgY + 6
-	msgBarLeft := duelBoardX + 52
-	if len(s.selectedTargetIDs) > 0 && mx >= msgBarLeft && my >= msgBarTop && my < msgBarTop+20 {
+	if len(s.selectedTargetIDs) > 0 && pt.In(dl.msgRect) {
 		s.selectedTargetIDs = nil
 		return
 	}
@@ -2422,7 +2477,8 @@ func (s *DuelScreen) handleTargetClick(mx, my int) {
 }
 
 func (s *DuelScreen) isPlayerBoardClick(mx, my int, dp *duelPlayer) bool {
-	if mx < duelBoardX || mx >= duelBoardX+duelBoardW {
+	dl := s.currentLayout()
+	if mx < dl.boardX || mx >= dl.boardX+dl.boardW {
 		return false
 	}
 	if dp == s.self {
@@ -2590,14 +2646,19 @@ func (s *DuelScreen) damageAssignmentOrder() []uuid.UUID {
 }
 
 func (s *DuelScreen) handleClick(mx, my int) {
+	dl := s.currentLayout()
+	if s.preview != nil && image.Pt(mx, my).In(dl.previewRect) {
+		s.selectedHandCardID = uuid.Nil()
+		s.preview = nil
+		return
+	}
 	if s.handleGraveyardClick(mx, my) {
+		s.selectedHandCardID = uuid.Nil()
 		return
 	}
 
-	doneBounds := s.doneBtn[0].Bounds()
-	doneX := duelBoardX + 2
-	doneY := duelMsgY
-	if mx >= doneX && mx < doneX+doneBounds.Dx() && my >= doneY && my < doneY+doneBounds.Dy() {
+	if image.Pt(mx, my).In(dl.doneRect) {
+		s.selectedHandCardID = uuid.Nil()
 		if s.isInDeclareBlockers() && s.hasPendingMenaceViolation() {
 			s.warningMsg = "Menace: must be blocked by 2 or more creatures!"
 			s.removePendingMenaceViolations()
@@ -2667,6 +2728,18 @@ func (s *DuelScreen) loadCardPreview(name string, perm *interactive.PermanentSta
 }
 
 func (s *DuelScreen) previewImage() *ebiten.Image {
+	return s.previewImageView(s.currentLayout().previewView)
+}
+
+func (s *DuelScreen) previewFullCard() (*ebiten.Image, int) {
+	img := s.previewImageView(domain.CardViewFull)
+	if img == nil {
+		return nil, 0
+	}
+	return img, img.Bounds().Dy()
+}
+
+func (s *DuelScreen) previewImageView(view domain.CardView) *ebiten.Image {
 	if s.preview == nil {
 		return nil
 	}
@@ -2677,7 +2750,7 @@ func (s *DuelScreen) previewImage() *ebiten.Image {
 		card = s.getDomainCard(permanentArtName(*perm, card))
 		key = perm.ID.String()
 	}
-	return s.cardArtImg(card, key, domain.CardViewFull)
+	return s.cardArtImg(card, key, view)
 }
 
 func (s *DuelScreen) handleWin() (screenui.ScreenName, screenui.Screen, error) {
@@ -2791,6 +2864,7 @@ func (s *DuelScreen) handleLoss() (screenui.ScreenName, screenui.Screen, error) 
 }
 
 func (s *DuelScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
+	s.syncLayout(W)
 	screen.Fill(color.RGBA{30, 30, 30, 255})
 
 	if s.inMulligan {
@@ -2808,17 +2882,18 @@ func (s *DuelScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
 	s.drawBoard(screen, s.opponent, &s.lastMsg.State.Opponent, duelOpponentBoardY, duelMsgY)
 	s.drawBoard(screen, s.self, &s.lastMsg.State.You, duelPlayerBoardY, H-duelPlayerBoardY)
 	s.drawMessageBar(screen)
-	s.drawSidebar(screen, W, H)
+	s.drawSidebar(screen)
 	now := time.Now()
 	s.drawBattlefield(screen, s.opponent, &s.lastMsg.State.Opponent, now)
 	s.drawBattlefield(screen, s.self, &s.lastMsg.State.You, now)
 	s.drawBlockerArrows(screen)
 	s.drawStackArrows(screen)
 	s.drawHandPanel(screen, s.opponent, &s.lastMsg.State.Opponent)
-	s.drawHandPanel(screen, s.self, &s.lastMsg.State.You)
-	s.drawCardPreview(screen, H)
+	s.drawDoneButton(screen)
+	s.drawSelfHandTray(screen, &s.lastMsg.State.You)
+	s.drawCardPreview(screen)
 	s.drawDiceNotice(screen, W)
-	s.drawSpellAnimations(screen, W, H)
+	s.drawSpellAnimations(screen)
 	switch {
 	case s.choiceRequest != nil:
 		s.drawChoiceUI(screen, W, H)
@@ -2931,10 +3006,10 @@ func (s *DuelScreen) drawPhasePanel(screen *ebiten.Image) {
 		return
 	}
 
-	const phaseX = 250
+	phaseX := s.currentLayout().phaseX
 
 	opts := &ebiten.DrawImageOptions{}
-	opts.GeoM.Translate(phaseX, 4)
+	opts.GeoM.Translate(float64(phaseX), 4)
 	screen.DrawImage(s.phaseDefaultBg, opts)
 
 	step := s.lastMsg.State.Step
@@ -2948,13 +3023,13 @@ func (s *DuelScreen) drawPhasePanel(screen *ebiten.Image) {
 	if slot >= 0 && slot < len(s.phaseActiveImgs) && s.phaseActiveImgs[slot] != nil {
 		pos := phasePOS(idx, isPlayer)
 		opts := &ebiten.DrawImageOptions{}
-		opts.GeoM.Translate(phaseX+float64(pos.X-s.phaseDefaultBg.Bounds().Dx()), float64(4+pos.Y))
+		opts.GeoM.Translate(float64(phaseX)+float64(pos.X-s.phaseDefaultBg.Bounds().Dx()), float64(4+pos.Y))
 		screen.DrawImage(s.phaseActiveImgs[slot], opts)
 	}
 	for _, own := range []bool{false, true} {
 		for idx := range phaseCount {
 			if s.human != nil && s.human.PhaseStop(phaseSteps[idx][0], own) {
-				bounds := phaseButtonBounds(idx, own)
+				bounds := phaseButtonBoundsAt(phaseX, idx, own)
 				vector.FillCircle(screen, float32(bounds.Max.X-7), float32(bounds.Min.Y+7), 4, color.RGBA{255, 0, 0, 255}, true)
 			}
 		}
@@ -3015,30 +3090,37 @@ func phaseIndex(step string) int {
 }
 
 func (s *DuelScreen) drawBoard(screen *ebiten.Image, dp *duelPlayer, ps *interactive.PlayerState, startY, boardH int) {
+	dl := s.currentLayout()
 	if dp.boardBg != nil {
+		bounds := dp.boardBg.Bounds()
+		bounds.Max.X = dl.boardW
 		opts := &ebiten.DrawImageOptions{}
-		opts.GeoM.Translate(float64(duelBoardX), float64(startY))
-		screen.DrawImage(dp.boardBg, opts)
+		opts.GeoM.Translate(float64(dl.boardX), float64(startY))
+		screen.DrawImage(dp.boardBg.SubImage(bounds).(*ebiten.Image), opts)
 	}
 
+	textY := startY + 10
+	if dp == s.self {
+		textY = startY + 22
+	}
 	lifeText := fmt.Sprintf("Life: %d", ps.Life)
-	txt := elements.NewText(16, dp.name, duelBoardX+10, startY+10)
+	txt := elements.NewText(16, dp.name, dl.boardX+10, textY)
 	txt.Draw(screen, &ebiten.DrawImageOptions{}, 1.0)
 
-	txt = elements.NewText(14, lifeText, duelBoardX+10, startY+32)
+	txt = elements.NewText(14, lifeText, dl.boardX+10, textY+22)
 	txt.Draw(screen, &ebiten.DrawImageOptions{}, 1.0)
 
 	infoText := fmt.Sprintf("Hand: %d  Library: %d  Graveyard: %d",
 		ps.HandCount, ps.LibraryCount, ps.GraveyardCount)
-	txt = elements.NewText(12, infoText, duelBoardX+10, startY+52)
+	txt = elements.NewText(12, infoText, dl.boardX+10, textY+42)
 	txt.Color = color.RGBA{200, 200, 200, 255}
 	txt.Draw(screen, &ebiten.DrawImageOptions{}, 1.0)
 
 	if dp == s.self && s.lastMsg != nil {
-		y := startY + 68
+		y := textY + 58
 		for _, opt := range s.lastMsg.Options {
 			line := fmt.Sprintf("%v %s", opt.Type, opt.Label)
-			at := elements.NewText(14, line, duelBoardX+10, y)
+			at := elements.NewText(14, line, dl.boardX+10, y)
 			at.Color = color.RGBA{180, 180, 180, 255}
 			at.Draw(screen, &ebiten.DrawImageOptions{}, 1.0)
 			y += 12
@@ -3053,8 +3135,8 @@ func (s *DuelScreen) drawBoard(screen *ebiten.Image, dp *duelPlayer, ps *interac
 				borderColor = color.RGBA{0, 255, 0, 255}
 				strokeW = 3
 			}
-			vector.StrokeRect(screen, float32(duelBoardX), float32(startY),
-				float32(duelBoardW), float32(boardH), strokeW, borderColor, false)
+			vector.StrokeRect(screen, float32(dl.boardX), float32(startY),
+				float32(dl.boardW), float32(boardH), strokeW, borderColor, false)
 		}
 	}
 }
@@ -3064,23 +3146,14 @@ func (s *DuelScreen) humanHasPriority() bool {
 }
 
 func (s *DuelScreen) drawMessageBar(screen *ebiten.Image) {
-	if s.doneBtn[0] != nil {
+	msgRect := s.currentLayout().msgRect
+	if s.messageBg != nil && !msgRect.Empty() {
 		opts := &ebiten.DrawImageOptions{}
-		opts.GeoM.Translate(float64(duelBoardX+2), float64(duelMsgY))
-		screen.DrawImage(s.doneBtn[0], opts)
-
-		if s.humanHasPriority() {
-			bounds := s.doneBtn[0].Bounds()
-			vector.StrokeRect(screen,
-				float32(duelBoardX+2), float32(duelMsgY),
-				float32(bounds.Dx()), float32(bounds.Dy()),
-				2, color.RGBA{255, 255, 0, 255}, false)
+		bg := s.messageBg.Bounds()
+		if bg.Dx() > 0 && bg.Dy() > 0 {
+			opts.GeoM.Scale(float64(msgRect.Dx())/float64(bg.Dx()), float64(msgRect.Dy())/float64(bg.Dy()))
 		}
-	}
-
-	if s.messageBg != nil {
-		opts := &ebiten.DrawImageOptions{}
-		opts.GeoM.Translate(float64(duelBoardX+52), float64(duelMsgY+6))
+		opts.GeoM.Translate(float64(msgRect.Min.X), float64(msgRect.Min.Y))
 		screen.DrawImage(s.messageBg, opts)
 	}
 
@@ -3093,7 +3166,7 @@ func (s *DuelScreen) drawMessageBar(screen *ebiten.Image) {
 		_, maxTargets := s.targetBounds()
 		switch {
 		case len(s.targetingAction.MaxXByTargetCount) > 0:
-			msg = fmt.Sprintf("Selected %d of %d targets. Select Done to choose X.", len(s.selectedTargetIDs), maxTargets)
+			msg = fmt.Sprintf("Selected %d of %d targets. Select Choose X to continue.", len(s.selectedTargetIDs), maxTargets)
 		case maxTargets == 1:
 			msg = fmt.Sprintf("targeting %s (Cancel)", s.targetNameByID(s.selectedTargetIDs[0]))
 		default:
@@ -3108,8 +3181,17 @@ func (s *DuelScreen) drawMessageBar(screen *ebiten.Image) {
 		msg = s.statusMessage()
 		msgColor = color.RGBA{255, 255, 255, 255}
 	}
-	txt := elements.NewText(14, msg, duelBoardX+60, duelMsgY+12)
+	textBounds := image.Rect(msgRect.Min.X+8, msgRect.Min.Y, msgRect.Max.X-8, msgRect.Max.Y)
+	if textBounds.Dx() <= 0 {
+		return
+	}
+	txt := elements.NewText(14, msg, textBounds.Min.X, textBounds.Min.Y)
+	if width, _ := txt.Measure(); width > float64(textBounds.Dx()) {
+		txt = elements.NewText(14*float64(textBounds.Dx())/width, msg, textBounds.Min.X, textBounds.Min.Y)
+	}
 	txt.Color = msgColor
+	txt.VAlign = elements.AlignMiddle
+	txt.BoundsW, txt.BoundsH = float64(textBounds.Dx()), float64(textBounds.Dy())
 	txt.Draw(screen, &ebiten.DrawImageOptions{}, 1.0)
 }
 
@@ -3506,6 +3588,10 @@ func (s *DuelScreen) drawStackArrows(screen *ebiten.Image) {
 }
 
 func (s *DuelScreen) stackArrowOrigin(dp *duelPlayer) (float32, float32) {
+	if dp == s.self {
+		tray := s.currentLayout().handRect
+		return float32(tray.Min.X + tray.Dx()/2), float32(tray.Min.Y)
+	}
 	w, h := 0, 0
 	if dp.handBg != nil {
 		w = dp.handBg.Bounds().Dx()
@@ -3522,10 +3608,10 @@ func (s *DuelScreen) targetPosition(id uuid.UUID) (float32, float32, bool) {
 		return 0, 0, false
 	}
 	if id == s.lastMsg.State.You.ID {
-		return 30, float32(671 + 32), true
+		return float32(s.currentLayout().lifeX + 30), float32(s.playerLifeY(s.self) + 32), true
 	}
 	if id == s.lastMsg.State.Opponent.ID {
-		return 30, 32, true
+		return float32(s.currentLayout().lifeX + 30), float32(s.playerLifeY(s.opponent) + 32), true
 	}
 	return 0, 0, false
 }
@@ -3599,11 +3685,9 @@ func (s *DuelScreen) drawHandPanel(screen *ebiten.Image, dp *duelPlayer, ps *int
 	}
 }
 
-func drawManaPool(screen, manaPoolBg *ebiten.Image, ps interactive.PlayerState, manaPoolY int) {
-	const manaPoolX = 120
-
+func drawManaPool(screen, manaPoolBg *ebiten.Image, ps interactive.PlayerState, pos image.Point) {
 	opts := &ebiten.DrawImageOptions{}
-	opts.GeoM.Translate(manaPoolX, float64(manaPoolY))
+	opts.GeoM.Translate(float64(pos.X), float64(pos.Y))
 	screen.DrawImage(manaPoolBg, opts)
 
 	manaCounts := []int{
@@ -3615,18 +3699,18 @@ func drawManaPool(screen, manaPoolBg *ebiten.Image, ps interactive.PlayerState, 
 		ps.ManaPool.Colorless,
 	}
 	for i, count := range manaCounts {
-		x := manaPoolX + 50
+		x := pos.X + 50
 		y := (i * 30) + 10
-		countTxt := elements.NewText(24, fmt.Sprintf("%d", count), x, manaPoolY+y)
+		countTxt := elements.NewText(24, fmt.Sprintf("%d", count), x, pos.Y+y)
 		countTxt.Draw(screen, &ebiten.DrawImageOptions{}, 1.0)
 	}
 }
 
-func drawLife(screen *ebiten.Image, dp *duelPlayer, life int, Y int) {
+func drawLife(screen *ebiten.Image, dp *duelPlayer, life int, lifeX, Y int) {
 	opts := &ebiten.DrawImageOptions{}
-	opts.GeoM.Translate(0, float64(Y))
+	opts.GeoM.Translate(float64(lifeX), float64(Y))
 	screen.DrawImage(dp.lifeBg, opts)
-	countTxt := elements.NewText(64, fmt.Sprintf("%d", life), 15, Y)
+	countTxt := elements.NewText(64, fmt.Sprintf("%d", life), lifeX+15, Y)
 	countTxt.Draw(screen, &ebiten.DrawImageOptions{}, 1.0)
 }
 
@@ -3646,11 +3730,12 @@ const (
 )
 
 func (s *DuelScreen) graveyardBounds(dp *duelPlayer) image.Rectangle {
-	y := graveyardOpponentY
+	dl := s.currentLayout()
+	pos := dl.oppGraveyard
 	if dp == s.self {
-		y = graveyardSelfY
+		pos = dl.selfGraveyard
 	}
-	return image.Rect(graveyardX, y, graveyardX+graveyardW, y+graveyardH)
+	return image.Rect(0, 0, graveyardW, graveyardH).Add(pos)
 }
 
 func (s *DuelScreen) drawGraveyard(screen *ebiten.Image, dp *duelPlayer) {
@@ -3717,19 +3802,20 @@ func (s *DuelScreen) handleGraveyardClick(mx, my int) bool {
 	return false
 }
 
-func (s *DuelScreen) drawSidebar(screen *ebiten.Image, W, H int) {
+func (s *DuelScreen) drawSidebar(screen *ebiten.Image) {
 	if s.lastMsg == nil {
 		return
 	}
-	drawManaPool(screen, s.manaPoolBg, s.lastMsg.State.Opponent, 0)
-	drawManaPool(screen, s.manaPoolBg, s.lastMsg.State.You, 580)
+	dl := s.currentLayout()
+	drawManaPool(screen, s.manaPoolBg, s.lastMsg.State.Opponent, dl.oppMana)
+	drawManaPool(screen, s.manaPoolBg, s.lastMsg.State.You, dl.selfMana)
 
 	s.drawGraveyard(screen, s.opponent)
 	s.drawGraveyard(screen, s.self)
 
 	now := time.Now()
-	drawLife(screen, s.opponent, s.displayedOpponentLife(now), s.playerLifeY(s.opponent))
-	drawLife(screen, s.self, s.displayedSelfLife(now), s.playerLifeY(s.self))
+	drawLife(screen, s.opponent, s.displayedOpponentLife(now), dl.lifeX, s.playerLifeY(s.opponent))
+	drawLife(screen, s.self, s.displayedSelfLife(now), dl.lifeX, s.playerLifeY(s.self))
 	if s.isDividedDamagePrompt() {
 		for _, dp := range []*duelPlayer{s.opponent, s.self} {
 			if ps := s.playerState(dp); ps != nil {
@@ -3741,13 +3827,19 @@ func (s *DuelScreen) drawSidebar(screen *ebiten.Image, W, H int) {
 	}
 }
 
-func (s *DuelScreen) drawCardPreview(screen *ebiten.Image, H int) {
+func (s *DuelScreen) drawCardPreview(screen *ebiten.Image) {
 	img := s.previewImage()
 	if img == nil {
 		return
 	}
-	opts := &ebiten.DrawImageOptions{}
-	opts.GeoM.Translate(cardPreviewX, cardPreviewY)
+	dl := s.currentLayout()
+	rect := dl.previewRect
+	imgBounds := img.Bounds()
+	opts := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+	scaleX := float64(rect.Dx()) / float64(imgBounds.Dx())
+	scaleY := float64(rect.Dy()) / float64(imgBounds.Dy())
+	opts.GeoM.Scale(scaleX, scaleY)
+	opts.GeoM.Translate(float64(rect.Min.X), float64(rect.Min.Y))
 	screen.DrawImage(img, opts)
 
 	if s.preview != nil {
@@ -3757,17 +3849,13 @@ func (s *DuelScreen) drawCardPreview(screen *ebiten.Image, H int) {
 			if s.preview.Permanent != nil {
 				power, toughness = displayedCreatureStats(*s.preview.Permanent)
 			}
-			imgW := img.Bounds().Dx()
-			imgH := img.Bounds().Dy()
+			statScale := float64(rect.Dy()) / float64(domain.CardFullHeight)
+			statSize := cardPreviewCreatureStatsSize * statScale
 			statText := fmt.Sprintf("%d/%d", power, toughness)
-			stat := elements.NewText(cardPreviewCreatureStatsSize, statText, 0, 0)
+			stat := elements.NewText(statSize, statText, 0, 0)
 			textW, _ := stat.Measure()
-			textPos := cardPreviewStatsTextPosition(
-				image.Point{X: cardPreviewX, Y: cardPreviewY},
-				image.Point{X: imgW, Y: imgH},
-				textW,
-			)
-			bg := elements.NewText(cardPreviewCreatureStatsSize, statText, textPos.X-1, textPos.Y-1)
+			textPos := cardPreviewStatsTextPosition(rect, textW, statScale)
+			bg := elements.NewText(statSize, statText, textPos.X-1, textPos.Y-1)
 			bg.Color = color.RGBA{0, 0, 0, 200}
 			bg.Draw(screen, &ebiten.DrawImageOptions{}, 1.0)
 			stat.X = textPos.X
@@ -3784,10 +3872,10 @@ func (s *DuelScreen) drawCardPreview(screen *ebiten.Image, H int) {
 	}
 }
 
-func cardPreviewStatsTextPosition(pos image.Point, size image.Point, textWidth float64) image.Point {
+func cardPreviewStatsTextPosition(rect image.Rectangle, textWidth, scale float64) image.Point {
 	return image.Point{
-		X: pos.X + size.X - int(math.Ceil(textWidth)) - cardPreviewStatsRightPadding,
-		Y: pos.Y + size.Y - cardPreviewStatsBottomInset,
+		X: rect.Max.X - int(math.Ceil(textWidth)) - int(math.Round(cardPreviewStatsRightPadding*scale)),
+		Y: rect.Max.Y - int(math.Round(cardPreviewStatsBottomInset*scale)),
 	}
 }
 
