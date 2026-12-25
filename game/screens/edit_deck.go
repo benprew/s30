@@ -24,7 +24,6 @@ import (
 )
 
 const (
-	COLLECTION_WIDTH  = 1024
 	COLLECTION_HEIGHT = 180
 	deckControlHeight = 26
 	deckHintGap       = 16
@@ -48,11 +47,11 @@ type EditDeckScreen struct {
 	Player             *domain.Player
 	City               *domain.City
 	CollectionList     *elements.ScrollableList
-	Background         *ebiten.Image
 	TiledBackground    *ebiten.Image
 	DeckBackground     *ebiten.Image
 	MagnifierImage     *ebiten.Image // Image to display in the magnifier
-	MagnifiedCard      *domain.Card  // Currently magnified card
+	MagnifiedOwned     *domain.OwnedCard
+	layout             editDeckLayout
 	dragManager        *dragdrop.DragManager
 	deckDropArea       *dragdrop.DropArea
 	collectionDropArea *dragdrop.DropArea
@@ -97,8 +96,42 @@ func (s *EditDeckScreen) IsFramed() bool {
 
 func (s *EditDeckScreen) IsOverlay() bool { return false }
 
+// SupportsWidescreen enables dynamic virtual width for the deck editor.
+func (s *EditDeckScreen) SupportsWidescreen() bool { return true }
+
+type editDeckLayout struct {
+	deckBounds, collectionBounds, magnifierRect image.Rectangle
+}
+
+func computeEditDeckLayout(width int) editDeckLayout {
+	const collectionY = screenui.BaseScreenH - COLLECTION_HEIGHT
+	const deckH = collectionY - 48
+	const previewX, gap = 8, 10
+	previewY := editDeckSellBounds().Max.Y + 4
+	// Preserve the original six deck columns on 4:3 screens.
+	const minDeckWidth = screenui.BaseScreenW - 300
+	cardW := min(width-minDeckWidth-previewX-gap, (deckH-previewY-4)*domain.CardFullWidth/domain.CardFullHeight)
+	cardH := cardW * domain.CardFullHeight / domain.CardFullWidth
+	return editDeckLayout{
+		deckBounds:       image.Rect(previewX+cardW+gap, 0, width, deckH),
+		collectionBounds: image.Rect(0, collectionY, width, screenui.BaseScreenH),
+		magnifierRect:    image.Rect(previewX, previewY, previewX+cardW, previewY+cardH),
+	}
+}
+
+func (s *EditDeckScreen) ensureLayout(width int) {
+	if s.layout.deckBounds.Max.X == width {
+		return
+	}
+	s.layout = computeEditDeckLayout(width)
+	s.deckDropArea.SetBounds(s.layout.deckBounds)
+	s.collectionDropArea.SetBounds(s.layout.collectionBounds)
+	s.CollectionList.SetWidth(width)
+	s.calculateDeckCardPositions()
+}
+
 // NewEditDeckScreen creates a new edit deck screen
-func NewEditDeckScreen(player *domain.Player, city *domain.City, W, H int) (*EditDeckScreen, error) {
+func NewEditDeckScreen(player *domain.Player, city *domain.City, W, _ int) (*EditDeckScreen, error) {
 	collectionBg, err := imageutil.LoadAssetImage(assets.PathEditDeckBg)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load edit deck background: %w", err)
@@ -109,22 +142,22 @@ func NewEditDeckScreen(player *domain.Player, city *domain.City, W, H int) (*Edi
 		return nil, fmt.Errorf("failed to load edit deck tile: %w", err)
 	}
 
-	// Create deck area with fixed bounds
-	deckAreaBounds := image.Rect(300, 0, 1024, 540)
-
-	deckBackground, err := loadEditDeckBackground(deckAreaBounds)
+	terrainImg, err := imageutil.LoadAssetImage(assets.PathEditDeckTerrain)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load edit deck terrain: %w", err)
 	}
 
+	terrain := terrainImg.SubImage(terrainImg.Bounds().Inset(4)).(*ebiten.Image)
+	initialLayout := computeEditDeckLayout(W)
+	maxDeck := computeEditDeckLayout(screenui.MaxScreenW).deckBounds
 	screen := &EditDeckScreen{
 		Player:          player,
 		City:            city,
-		Background:      collectionBg,
-		TiledBackground: imageutil.TileImage(tileImg, 1024, 768),
-		DeckBackground:  deckBackground,
+		TiledBackground: imageutil.TileImage(tileImg, screenui.MaxScreenW, screenui.BaseScreenH),
+		DeckBackground:  imageutil.TileImage(terrain, maxDeck.Dx(), maxDeck.Dy()),
 		dragManager:     dragdrop.NewDragManager(),
 		filter:          newCollectionFilter(),
+		layout:          initialLayout,
 	}
 
 	filterButtons, err := createFilterButtons()
@@ -143,21 +176,9 @@ func NewEditDeckScreen(player *domain.Player, city *domain.City, W, H int) (*Edi
 		return nil, fmt.Errorf("failed to create collection buttons: %w", err)
 	}
 
-	// Create ScrollableList at the bottom of the screen
-	// Use layout anchor to position it at the bottom center
-	listPos := &layout.Position{
-		Anchor:  layout.BottomCenter,
-		OffsetX: -COLLECTION_WIDTH / 2, // Center horizontally
-		OffsetY: -COLLECTION_HEIGHT,    // Position up from bottom
-	}
-
 	scrollList, err := elements.NewScrollableList(
-		collectionButtons,
-		collectionBg,
-		COLLECTION_WIDTH,
-		COLLECTION_HEIGHT,
-		elements.OrientationHorizontal,
-		listPos,
+		collectionButtons, collectionBg, W, COLLECTION_HEIGHT, elements.OrientationHorizontal,
+		&layout.Position{Anchor: layout.TopLeft, OffsetY: initialLayout.collectionBounds.Min.Y},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create scrollable list: %w", err)
@@ -176,7 +197,7 @@ func NewEditDeckScreen(player *domain.Player, city *domain.City, W, H int) (*Edi
 	screen.dragManager.RegisterDroppable(screen.sellDropArea)
 
 	screen.deckDropArea = dragdrop.NewDropArea(
-		deckAreaBounds,
+		initialLayout.deckBounds,
 		nil,
 		screen.handleCardDrop,
 	)
@@ -186,11 +207,9 @@ func NewEditDeckScreen(player *domain.Player, city *domain.City, W, H int) (*Edi
 	})
 	screen.dragManager.RegisterDroppable(screen.deckDropArea)
 
-	// Create collection area drop zone
-	collectionY := H - COLLECTION_HEIGHT
-	collectionAreaBounds := image.Rect(0, collectionY, COLLECTION_WIDTH, H)
+	// Create collection area drop zone.
 	screen.collectionDropArea = dragdrop.NewDropArea(
-		collectionAreaBounds,
+		initialLayout.collectionBounds,
 		nil,
 		screen.handleCardDropToCollection,
 	)
@@ -207,15 +226,6 @@ func NewEditDeckScreen(player *domain.Player, city *domain.City, W, H int) (*Edi
 	screen.loadDeckCards()
 
 	return screen, nil
-}
-
-func loadEditDeckBackground(deckAreaBounds image.Rectangle) (*ebiten.Image, error) {
-	terrain, err := imageutil.LoadAssetImage(assets.PathEditDeckTerrain)
-	if err != nil {
-		return nil, err
-	}
-
-	return imageutil.TileImage(terrain, deckAreaBounds.Dx(), deckAreaBounds.Dy()), nil
 }
 
 // createCollectionButtons creates buttons from the player's card collection
@@ -293,6 +303,8 @@ func (s *EditDeckScreen) reloadCollectionList() error {
 
 // Draw renders the edit deck screen
 func (s *EditDeckScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
+	s.ensureLayout(W)
+
 	baseOpts := ebiten.DrawImageOptions{}
 	baseOpts.GeoM.Scale(scale, scale)
 
@@ -304,16 +316,14 @@ func (s *EditDeckScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
 
 	screen.DrawImage(s.DeckBackground, &dckOpts)
 
-	// Calculate position for collection list at bottom of screen
-	collectionY := H - COLLECTION_HEIGHT
-
 	opts := baseOpts
-	opts.GeoM.Translate(0, float64(collectionY))
+	opts.GeoM.Translate(0, float64(s.layout.collectionBounds.Min.Y))
 	s.CollectionList.Draw(screen, &opts, scale)
-	s.drawCollectionCounts(screen, scale, collectionY)
+	s.drawCollectionCounts(screen, scale)
 
+	sell := editDeckSellBounds()
 	if !s.DisableSelling {
-		drawDeckSellTarget(screen, editDeckSellBounds(), s.Player.Gold)
+		drawDeckSellTarget(screen, sell, s.Player.Gold)
 	}
 
 	s.drawDeckCards(screen, scale)
@@ -322,51 +332,28 @@ func (s *EditDeckScreen) Draw(screen *ebiten.Image, W, H int, scale float64) {
 	s.drawFilterButtons(screen, scale)
 	s.drawFilterCue(screen, W, H, scale)
 
-	// Draw the magnifier image if it exists
 	if s.MagnifierImage != nil {
-		magOpts := &ebiten.DrawImageOptions{}
-		magOpts.GeoM.Scale(scale, scale)
-		magX := 1.0
-		// The left panel stacks the sell target, the hint under it, the sale price
-		// and then the card. The shift keeps the price line clear of the hint above
-		// it and off the card's top edge.
-		magY := (float64(H-COLLECTION_HEIGHT)-419.0)/2.0 + 12
-		if magY < 10 {
-			magY = 10
-		}
-		magOpts.GeoM.Translate(magX*scale, magY*scale)
+		magRect := s.layout.magnifierRect
+		imgBounds := s.MagnifierImage.Bounds()
+		magOpts := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+		scaleX := float64(magRect.Dx()) / float64(imgBounds.Dx())
+		scaleY := float64(magRect.Dy()) / float64(imgBounds.Dy())
+		magOpts.GeoM.Scale(scaleX*scale, scaleY*scale)
+		magOpts.GeoM.Translate(float64(magRect.Min.X)*scale, float64(magRect.Min.Y)*scale)
 		screen.DrawImage(s.MagnifierImage, magOpts)
 
-		if s.MagnifiedCard != nil && !s.DisableSelling {
-			salePrice := s.MagnifiedCard.SalePrice(s.City)
-			priceText := fmt.Sprintf("Sale Price: %d gold", salePrice)
-			textX := magX + 10
-			textY := magY - 25
-			if textY < 0 {
-				textY = magY + 430
-			}
-			scaleOpts := &ebiten.DrawImageOptions{}
-			scaleOpts.GeoM.Scale(scale, scale)
-			elements.NewText(20, priceText, int(textX), int(textY)).Draw(screen, scaleOpts, scale)
+		if !s.DisableSelling {
+			price := fmt.Sprintf("Sale: %d gold", s.MagnifiedOwned.Card().SalePrice(s.City))
+			elements.NewText(18, price, sell.Max.X+10, sell.Max.Y-22).Draw(screen, &baseOpts, scale)
 		}
 	}
 
 	strokeDeckRectangle(screen, b, 3, color.RGBA{R: 100, G: 100, B: 100, A: 128}, scale)
-
-	// Draw helper text above collection area
-	helpText := "[A] Add to Deck\n[D] Remove from Deck\n[S] Sell Card\n[1-3] Switch Deck"
-	if s.DisableSelling {
-		helpText = fmt.Sprintf("[A] Add to Deck\n[D] Remove from Deck\n[1-3] Switch Deck\nMin deck: %d cards", s.Player.MinDeckSize)
-	}
-
-	help := elements.NewText(14, helpText, 10, collectionY-130)
-	help.LineSpacing = 18
-	help.Draw(screen, &baseOpts, scale)
 	drawDeckButton(screen, editDeckBackBounds(W, H), "Back", 18, scale)
 	s.drawDeckTabs(screen, W, H, scale)
 
 	if s.leaveWarning {
-		s.drawLeaveWarning(screen, scale)
+		s.drawLeaveWarning(screen, W, H, scale)
 	}
 
 	// Draw drag image if dragging
@@ -417,6 +404,8 @@ func drawCompactDeckCount(screen *ebiten.Image, scale float64, bounds image.Rect
 
 // Update handles user interactions.
 func (s *EditDeckScreen) Update(W, H int, scale float64) (screenui.ScreenName, screenui.Screen, error) {
+	s.ensureLayout(W)
+
 	if s.leaveWarning {
 		return s.updateLeaveWarning(W, H, scale)
 	}
@@ -431,7 +420,7 @@ func (s *EditDeckScreen) Update(W, H int, scale float64) (screenui.ScreenName, s
 	}
 
 	opts := &ebiten.DrawImageOptions{}
-	opts.GeoM.Translate(0, float64(H-COLLECTION_HEIGHT))
+	opts.GeoM.Translate(0, float64(s.layout.collectionBounds.Min.Y))
 	priorOffset := s.CollectionList.GetCurrentOffset()
 	s.CollectionList.Update(opts, scale, W, H)
 	if s.CollectionList.GetCurrentOffset() != priorOffset {
@@ -515,8 +504,8 @@ func (s *EditDeckScreen) updateCardUnderPointer(pointer image.Point) {
 	if owned == nil {
 		return
 	}
-	if img, err := owned.CardImage(domain.CardViewFull); err == nil {
-		s.MagnifierImage, s.MagnifiedCard = img, owned.Card()
+	if img, err := owned.CardImage(domain.CardViewLarge); err == nil {
+		s.MagnifierImage, s.MagnifiedOwned = img, owned
 	}
 	switch {
 	case fromDeck && inpututil.IsKeyJustPressed(ebiten.KeyD):
@@ -529,7 +518,7 @@ func (s *EditDeckScreen) updateCardUnderPointer(pointer image.Point) {
 }
 
 func (s *EditDeckScreen) clearMagnifier() {
-	s.MagnifierImage, s.MagnifiedCard = nil, nil
+	s.MagnifierImage, s.MagnifiedOwned = nil, nil
 }
 
 func deckControlTop(H int) int {
@@ -588,19 +577,14 @@ func (s *EditDeckScreen) updateLeaveWarning(W, H int, scale float64) (screenui.S
 
 // drawLeaveWarning mirrors the dungeon's overlay: a dimmed screen, a panel, and
 // the one button that closes it.
-func (s *EditDeckScreen) drawLeaveWarning(screen *ebiten.Image, scale float64) {
-	dim := ebiten.NewImage(1024, 768)
-	dim.Fill(color.RGBA{R: 0, G: 0, B: 0, A: 180})
-	screen.DrawImage(dim, &ebiten.DrawImageOptions{})
+func (s *EditDeckScreen) drawLeaveWarning(screen *ebiten.Image, W, H int, scale float64) {
+	vector.FillRect(screen, 0, 0, float32(W)*float32(scale), float32(H)*float32(scale), color.RGBA{R: 0, G: 0, B: 0, A: 180}, false)
 
 	panelW, panelH := 620, 260
-	px := (1024 - panelW) / 2
-	py := (768 - panelH) / 2
-	panel := ebiten.NewImage(panelW, panelH)
-	panel.Fill(color.RGBA{R: 30, G: 25, B: 50, A: 255})
-	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Translate(float64(px), float64(py))
-	screen.DrawImage(panel, op)
+	px := (W - panelW) / 2
+	py := (H - panelH) / 2
+	vector.FillRect(screen, float32(px)*float32(scale), float32(py)*float32(scale),
+		float32(panelW)*float32(scale), float32(panelH)*float32(scale), color.RGBA{R: 30, G: 25, B: 50, A: 255}, false)
 
 	title := elements.NewText(28, "Deck Too Small", px+30, py+30)
 	title.Color = color.White
@@ -610,7 +594,9 @@ func (s *EditDeckScreen) drawLeaveWarning(screen *ebiten.Image, scale float64) {
 	body.Color = color.RGBA{R: 230, G: 230, B: 240, A: 255}
 	body.Draw(screen, &ebiten.DrawImageOptions{}, scale)
 
-	s.leaveWarningBtn.Draw(screen, &ebiten.DrawImageOptions{}, scale)
+	if s.leaveWarningBtn != nil {
+		s.leaveWarningBtn.Draw(screen, &ebiten.DrawImageOptions{}, scale)
+	}
 }
 
 func newLeaveWarningButton() *elements.Button {
@@ -621,11 +607,12 @@ func newLeaveWarningButton() *elements.Button {
 	font := &text.GoTextFace{Source: fonts.MtgFont, Size: 18}
 	label := "Continue"
 	w, _ := elements.TextButtonSize(label, font)
-	return elements.NewButtonFromConfig(elements.ButtonConfig{
+	btn := elements.NewButtonFromConfig(elements.ButtonConfig{
 		Normal: btnSprites[0][0], Hover: btnSprites[0][1], Pressed: btnSprites[0][2],
 		Text: label, Font: font, ID: "continue",
-		X: 512 - w/2, Y: 460,
 	})
+	btn.Position = &layout.Position{Anchor: layout.Center, OffsetX: -w / 2, OffsetY: 62}
+	return btn
 }
 
 func drawDeckButton(screen *ebiten.Image, bounds image.Rectangle, label string, size, scale float64) {
@@ -862,64 +849,14 @@ func strokeDeckRectangle(screen *ebiten.Image, bounds image.Rectangle, width flo
 		(float32(bounds.Dx())-width)*s, (float32(bounds.Dy())-width)*s, width*s, border, false)
 }
 
-// drawCollectionCounts draws count overlays on collection cards
-func (s *EditDeckScreen) drawCollectionCounts(screen *ebiten.Image, scale float64, collectionY int) {
-	visibleItems := s.getVisibleCollectionItems(collectionY)
-
-	for _, item := range visibleItems {
-		group, exists := s.collectionGroups[item.ButtonID]
-		if !exists || group.totalCount <= 1 {
-			continue
+func (s *EditDeckScreen) drawCollectionCounts(screen *ebiten.Image, scale float64) {
+	for _, button := range s.visibleCollectionButtons() {
+		group := s.collectionGroups[button.ID]
+		if group != nil && group.totalCount > 1 {
+			b := button.Bounds
+			s.drawCountOverlay(screen, scale, b.Min.X, b.Min.Y, b.Dx(), b.Dy(), group.totalCount)
 		}
-
-		// Draw count overlay using same logic as deck cards
-		s.drawCountOverlay(screen, scale, item.X, item.Y, item.Width, item.Height, group.totalCount)
 	}
-}
-
-type CollectionItemDisplay struct {
-	ButtonID            string
-	X, Y, Width, Height int
-}
-
-// getVisibleCollectionItems calculates positions of visible collection buttons
-func (s *EditDeckScreen) getVisibleCollectionItems(collectionY int) []CollectionItemDisplay {
-	items := s.CollectionList.GetItems()
-	if len(items) == 0 {
-		return nil
-	}
-
-	visibleItems := make([]CollectionItemDisplay, 0)
-
-	// Get scroll state from collection list
-	currentOffset := s.CollectionList.GetCurrentOffset()
-	visibleCount := s.CollectionList.GetVisibleCount()
-
-	// Calculate end index for visible items
-	endIdx := min(currentOffset+visibleCount, len(items))
-
-	// The items are positioned horizontally starting at the carousel's left
-	// edge margin (must match horizontalEdgeMargin in ScrollableList)
-	currentX := 10
-
-	// Only process visible items
-	for i := currentOffset; i < endIdx; i++ {
-		item := items[i]
-		buttonWidth := item.Bounds.Dx()
-		buttonHeight := item.Bounds.Dy()
-
-		visibleItems = append(visibleItems, CollectionItemDisplay{
-			ButtonID: item.ID,
-			X:        currentX,
-			Y:        collectionY + 10, // match horizontalTopMargin in ScrollableList
-			Width:    buttonWidth,
-			Height:   buttonHeight,
-		})
-
-		currentX += buttonWidth + 15 // 15 is itemPadding
-	}
-
-	return visibleItems
 }
 
 // drawDeckStats draws a stats header bar at the top of the deck area

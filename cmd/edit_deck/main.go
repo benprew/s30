@@ -15,11 +15,6 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
-const (
-	editorScreenWidth  = 1024
-	editorScreenHeight = 768
-)
-
 func newEditorCollection(rogueName string) (domain.CardCollection, error) {
 	collection := domain.NewCardCollection()
 	if rogueName == "" {
@@ -43,12 +38,13 @@ func newEditorCollection(rogueName string) (domain.CardCollection, error) {
 type editorGame struct {
 	screen        screenui.Screen
 	updatePointer func()
+	width         int
 }
 
 func (g *editorGame) Update() error {
 	domain.UpdateCardImages()
 	g.updatePointer()
-	next, _, err := g.screen.Update(editorScreenWidth, editorScreenHeight, 1)
+	next, _, err := g.screen.Update(g.width, screenui.BaseScreenH, 1)
 	if err != nil {
 		return err
 	}
@@ -59,11 +55,12 @@ func (g *editorGame) Update() error {
 }
 
 func (g *editorGame) Draw(screen *ebiten.Image) {
-	g.screen.Draw(screen, editorScreenWidth, editorScreenHeight, 1)
+	g.screen.Draw(screen, g.width, screenui.BaseScreenH, 1)
 }
 
-func (g *editorGame) Layout(_, _ int) (int, int) {
-	return editorScreenWidth, editorScreenHeight
+func (g *editorGame) Layout(outsideWidth, outsideHeight int) (int, int) {
+	g.width = screenui.LayoutWidth(outsideWidth, outsideHeight)
+	return g.width, screenui.BaseScreenH
 }
 
 func main() {
@@ -93,13 +90,15 @@ func main() {
 	player.Gold = 1000
 
 	city := &domain.City{Name: "Test City", Tier: domain.TierTown}
-	editDeckScreen, err := screens.NewEditDeckScreen(player, city, editorScreenWidth, editorScreenHeight)
+	editDeckScreen, err := screens.NewEditDeckScreen(player, city, screenui.BaseScreenW, screenui.BaseScreenH)
 	if err != nil {
 		log.Fatalf("Failed to create edit deck screen: %v", err)
 	}
 
-	g := &editorGame{screen: editDeckScreen, updatePointer: ui.UpdatePointer}
-	ebiten.SetWindowSize(editorScreenWidth, editorScreenHeight)
+	g := &editorGame{screen: editDeckScreen, updatePointer: ui.UpdatePointer, width: screenui.BaseScreenW}
+	ebiten.SetWindowSize(1366, screenui.BaseScreenH)
+	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
+	ebiten.MaximizeWindow()
 	ebiten.SetWindowTitle("Edit Deck")
 	if err := ebiten.RunGame(g); err != nil && err != ebiten.Termination {
 		log.Fatal(err)

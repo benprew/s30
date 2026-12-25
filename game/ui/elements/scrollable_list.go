@@ -2,6 +2,7 @@ package elements
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/benprew/s30/assets"
 	"github.com/benprew/s30/game/ui/imageutil"
@@ -24,27 +25,17 @@ const horizontalEdgeMargin = 12
 // in horizontal orientation.
 const horizontalTopMargin = 10
 
-// ScrollableList is used to display a list of buttons.
-// Buttons were used so that you can handle click events and also buttons contain text + and image.
-//
-// ScrollableList's by default show buttons on the both sides of the list based on orientation (vertical lists have vertical buttons)
-//
-// The buttons are "fwd" and "ff". Fwd buttons move the list one item at a time, and ff moves the list a full page.
-//
-// - items - List of buttons to display
-// - background - the background image to use, will be scaled to width/height
-// - width - list width
-// - height - list height
-// - orientation - enum of vertical or horizontal
+// ScrollableList displays a page of buttons with single-item and page navigation.
 type ScrollableList struct {
-	items         []*Button
-	background    *ebiten.Image
-	width         int
-	height        int
-	orientation   int
-	itemPadding   int // Pixel space between items in the list (defaults to 5)
-	currentOffset int // Index of the first visible item
-	visibleCount  int // Number of items that fit in the viewport
+	items               []*Button
+	backgroundTransform ebiten.GeoM
+	background          *ebiten.Image
+	width               int
+	height              int
+	orientation         int
+	itemPadding         int
+	currentOffset       int // Index of the first visible item
+	visibleCount        int // Number of items that fit in the viewport
 
 	// Navigation buttons
 	fwdBackBtn *Button // Forward backward (one item back)
@@ -55,22 +46,7 @@ type ScrollableList struct {
 	Position *layout.Position
 }
 
-// NewScrollableList creates a new ScrollableList UI element.
-//
-// ScrollableList is used to display a list of buttons.
-// Buttons were used so that you can handle click events and also buttons contain text + and image.
-//
-// ScrollableList's by default show buttons on the both sides of the list based on orientation (vertical lists have vertical buttons)
-//
-// The buttons are "fwd" and "ff". Fwd buttons move the list one item at a time, and ff moves the list a full page.
-//
-// Parameters:
-//   - items - List of buttons to display
-//   - background - the background image to use, will be scaled to width/height
-//   - width - list width
-//   - height - list height
-//   - orientation - enum of vertical or horizontal (OrientationHorizontal or OrientationVertical)
-//   - itemPadding - pixel space between items (defaults to 5 if set to 0)
+// NewScrollableList creates a horizontal or vertical list at the given anchor.
 func NewScrollableList(
 	items []*Button,
 	background *ebiten.Image,
@@ -84,170 +60,67 @@ func NewScrollableList(
 		return nil, fmt.Errorf("failed to load map button sprites: %w", err)
 	}
 
-	// Scale the background to the desired dimensions
-	scaledBg := background
-	if background != nil {
-		bgBounds := background.Bounds()
-		scaleX := float64(width) / float64(bgBounds.Dx())
-		scaleY := float64(height) / float64(bgBounds.Dy())
-		scaledBg = imageutil.ScaleImageInd(background, scaleX, scaleY)
-	}
-
-	sl := &ScrollableList{
-		items:         items,
-		background:    scaledBg,
-		width:         width,
-		height:        height,
-		orientation:   orientation,
-		itemPadding:   15, // Default padding
-		currentOffset: 0,
-		Position:      position,
-	}
-
-	// Create navigation buttons based on orientation
-	if orientation == OrientationVertical {
-		// Vertical orientation: buttons at top and bottom
-		// Top buttons (backward navigation)
-		sl.ffBackBtn = NewButton(
-			sprites["ff_norm"],
-			sprites["ff_hover"],
-			sprites["ff_press"],
-			0, 0, 1.0,
-		)
-		// Set anchor relative to list position
-		sl.ffBackBtn.Position = &layout.Position{
-			Anchor:  position.Anchor,
-			OffsetX: position.OffsetX,
-			OffsetY: position.OffsetY,
-		}
-
-		ffBackBtnWidth := sl.ffBackBtn.Bounds.Dx()
-		sl.fwdBackBtn = NewButton(
-			sprites["fwd_norm"],
-			sprites["fwd_hover"],
-			sprites["fwd_press"],
-			ffBackBtnWidth, 0, 1.0,
-		)
-		sl.fwdBackBtn.Position = &layout.Position{
-			Anchor:  position.Anchor,
-			OffsetX: position.OffsetX + ffBackBtnWidth,
-			OffsetY: position.OffsetY,
-		}
-
-		// Bottom buttons (forward navigation)
-		btnHeight := sl.ffBackBtn.Bounds.Dy()
-		bottomY := height - btnHeight
-		sl.fwdBtn = NewButton(
-			sprites["fwd_norm"],
-			sprites["fwd_hover"],
-			sprites["fwd_press"],
-			0, bottomY, 1.0,
-		)
-		sl.fwdBtn.Position = &layout.Position{
-			Anchor:  position.Anchor,
-			OffsetX: position.OffsetX,
-			OffsetY: position.OffsetY + bottomY,
-		}
-
-		fwdBtnWidth := sl.fwdBtn.Bounds.Dx()
-		sl.ffBtn = NewButton(
-			sprites["ff_norm"],
-			sprites["ff_hover"],
-			sprites["ff_press"],
-			fwdBtnWidth, bottomY, 1.0,
-		)
-		sl.ffBtn.Position = &layout.Position{
-			Anchor:  position.Anchor,
-			OffsetX: position.OffsetX + fwdBtnWidth,
-			OffsetY: position.OffsetY + bottomY,
-		}
-	} else {
-		// Horizontal orientation: buttons at bottom left and right
-		// Use the same buttons as vertical, but rotate them 90 degrees clockwise
-
-		// use Dy for W and Dx for H because they haven't been rotated
-		btnWidth := sprites["fwd_norm"].Bounds().Dy()
-		btnHeight := sprites["fwd_norm"].Bounds().Dx()
-
-		// Rotate sprites 90 degrees clockwise for horizontal orientation
-		rotateSprite := func(img *ebiten.Image, amt float64) *ebiten.Image {
-			bounds := img.Bounds()
-			rotated := ebiten.NewImage(bounds.Dy(), bounds.Dx())
+	navButton := func(prefix string, angle float64) *Button {
+		sprite := func(state string) *ebiten.Image {
+			img := sprites[prefix+"_"+state]
+			if orientation == OrientationVertical {
+				return img
+			}
+			size := img.Bounds().Size()
+			rotated := ebiten.NewImage(size.Y, size.X)
 			op := &ebiten.DrawImageOptions{}
-			// Rotate 90 degrees clockwise: translate then rotate
-			op.GeoM.Translate(-float64(bounds.Dx())/2, -float64(bounds.Dy())/2)
-			op.GeoM.Rotate(amt * 3.14159 / 180) // 90 degrees in radians
-			op.GeoM.Translate(float64(bounds.Dy())/2, float64(bounds.Dx())/2)
+			op.GeoM.Translate(-float64(size.X)/2, -float64(size.Y)/2)
+			op.GeoM.Rotate(angle)
+			op.GeoM.Translate(float64(size.Y)/2, float64(size.X)/2)
 			rotated.DrawImage(img, op)
 			return rotated
 		}
-
-		// Left buttons (backward navigation) at bottom left - rotated vertical backward buttons
-		bottomY := height - btnHeight
-
-		sl.ffBackBtn = NewButton(
-			rotateSprite(sprites["ff_norm"], 90),
-			rotateSprite(sprites["ff_hover"], 90),
-			rotateSprite(sprites["ff_press"], 90),
-			0, bottomY, 1.0,
-		)
-		sl.ffBackBtn.Position = &layout.Position{
-			Anchor:  position.Anchor,
-			OffsetX: position.OffsetX,
-			OffsetY: position.OffsetY + bottomY,
-		}
-
-		ffBackBtnWidth := sl.ffBackBtn.Bounds.Dx()
-		sl.fwdBackBtn = NewButton(
-			rotateSprite(sprites["fwd_norm"], 90),
-			rotateSprite(sprites["fwd_hover"], 90),
-			rotateSprite(sprites["fwd_press"], 90),
-			ffBackBtnWidth, bottomY, 1.0,
-		)
-		sl.fwdBackBtn.Position = &layout.Position{
-			Anchor:  position.Anchor,
-			OffsetX: position.OffsetX + ffBackBtnWidth,
-			OffsetY: position.OffsetY + bottomY,
-		}
-
-		// Right buttons (forward navigation) at bottom right - rotated vertical forward buttons
-		rightX := width - (2 * btnWidth)
-
-		sl.fwdBtn = NewButton(
-			rotateSprite(sprites["fwd_norm"], -90),
-			rotateSprite(sprites["fwd_hover"], -90),
-			rotateSprite(sprites["fwd_press"], -90),
-			rightX, bottomY, 1.0,
-		)
-		sl.fwdBtn.Position = &layout.Position{
-			Anchor:  position.Anchor,
-			OffsetX: position.OffsetX + rightX,
-			OffsetY: position.OffsetY + bottomY,
-		}
-
-		sl.ffBtn = NewButton(
-			rotateSprite(sprites["ff_norm"], -90),
-			rotateSprite(sprites["ff_hover"], -90),
-			rotateSprite(sprites["ff_press"], -90),
-			rightX+btnWidth, bottomY, 1.0,
-		)
-		sl.ffBtn.Position = &layout.Position{
-			Anchor:  position.Anchor,
-			OffsetX: position.OffsetX + rightX + btnWidth,
-			OffsetY: position.OffsetY + bottomY,
-		}
+		return NewButton(sprite("norm"), sprite("hover"), sprite("press"), 0, 0, 1)
 	}
 
-	// Position item buttons based on orientation
-	// sl.positionItems() // Deprecated, positioning handled in Update
-
-	// Calculate how many items can be visible at once
-	sl.visibleCount = sl.calculateVisibleCount()
-
+	sl := &ScrollableList{
+		items:       items,
+		background:  background,
+		height:      height,
+		orientation: orientation,
+		itemPadding: 15,
+		Position:    position,
+		ffBackBtn:   navButton("ff", math.Pi/2),
+		fwdBackBtn:  navButton("fwd", math.Pi/2),
+		fwdBtn:      navButton("fwd", -math.Pi/2),
+		ffBtn:       navButton("ff", -math.Pi/2),
+	}
+	sl.SetWidth(width)
 	return sl, nil
 }
 
-// positionItems is deprecated and removed. Positioning is now handled dynamically in Update.
+// SetWidth reflows the controls without recreating the buttons or the background.
+func (sl *ScrollableList) SetWidth(width int) {
+	sl.width = width
+	if sl.background != nil {
+		size := sl.background.Bounds().Size()
+		sl.backgroundTransform.Reset()
+		sl.backgroundTransform.Scale(float64(width)/float64(size.X), float64(sl.height)/float64(size.Y))
+	}
+	at := func(x, y int) *layout.Position {
+		pos := *sl.Position
+		pos.OffsetX += x
+		pos.OffsetY += y
+		return &pos
+	}
+	bottom := sl.height - sl.fwdBtn.Bounds.Dy()
+	backY, forwardX := 0, 0
+	if sl.orientation == OrientationHorizontal {
+		backY = bottom
+		forwardX = width - sl.fwdBtn.Bounds.Dx() - sl.ffBtn.Bounds.Dx()
+	}
+	sl.ffBackBtn.Position = at(0, backY)
+	sl.fwdBackBtn.Position = at(sl.ffBackBtn.Bounds.Dx(), backY)
+	sl.fwdBtn.Position = at(forwardX, bottom)
+	sl.ffBtn.Position = at(forwardX+sl.fwdBtn.Bounds.Dx(), bottom)
+	sl.visibleCount = sl.calculateVisibleCount()
+	sl.currentOffset = min(sl.currentOffset, max(0, len(sl.items)-sl.visibleCount))
+}
 
 // calculateVisibleCount determines how many items fit in the viewport
 func (sl *ScrollableList) calculateVisibleCount() int {
@@ -363,7 +236,11 @@ func (sl *ScrollableList) Update(opts *ebiten.DrawImageOptions, scale float64, s
 func (sl *ScrollableList) Draw(screen *ebiten.Image, opts *ebiten.DrawImageOptions, scale float64) {
 	// Draw background using the passed options (which likely include translation)
 	if sl.background != nil {
-		screen.DrawImage(sl.background, opts)
+		bg := *opts
+		bg.GeoM = sl.backgroundTransform
+		bg.GeoM.Concat(opts.GeoM)
+		bg.Filter = ebiten.FilterLinear
+		screen.DrawImage(sl.background, &bg)
 	}
 
 	// For buttons, they have been moved to absolute positions in Update().

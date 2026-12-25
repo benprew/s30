@@ -12,16 +12,33 @@ import (
 	"github.com/benprew/s30/game/ui/screenui"
 )
 
-func TestLoadEditDeckBackgroundUsesBlueManaTerrain(t *testing.T) {
-	background, err := loadEditDeckBackground(image.Rect(0, 0, 1024, 768))
-	if err != nil {
-		t.Fatalf("loadEditDeckBackground() error = %v", err)
+func TestEditDeckResizeReusesBackgrounds(t *testing.T) {
+	editor := newEditorWithDistinctDeck(t, 42)
+	tiles, terrain := editor.TiledBackground, editor.DeckBackground
+	for _, width := range []int{1024, 1200, 1366, screenui.MaxScreenW, 1024} {
+		editor.ensureLayout(width)
+		l := editor.layout
+		if editor.TiledBackground != tiles || editor.DeckBackground != terrain {
+			t.Fatal("resizing replaced the tiled backgrounds")
+		}
+		if tiles.Bounds().Dx() < width || terrain.Bounds().Dx() < l.deckBounds.Dx() || terrain.Bounds().Dy() < l.deckBounds.Dy() {
+			t.Fatalf("backgrounds do not cover width %d", width)
+		}
+		if l.magnifierRect.Overlaps(l.deckBounds) || l.magnifierRect.Overlaps(editDeckSellBounds()) || l.magnifierRect.Dy() <= domain.CardFullHeight {
+			t.Fatalf("bad preview at width %d: %+v", width, l)
+		}
+		if editor.deckDropArea.GetDropBounds() != l.deckBounds || editor.collectionDropArea.GetDropBounds() != l.collectionBounds {
+			t.Fatalf("drop areas are stale at width %d", width)
+		}
+		for _, card := range editor.visibleDeckCards() {
+			if !card.drag.Bounds.In(l.deckBounds) {
+				t.Fatalf("card outside deck at width %d", width)
+			}
+		}
 	}
+}
 
-	if got, want := background.Bounds(), image.Rect(0, 0, 1024, 768); got != want {
-		t.Fatalf("background bounds = %v, want %v", got, want)
-	}
-
+func TestEditDeckBlueManaTerrain(t *testing.T) {
 	terrainData, err := assets.ReadFile(assets.PathEditDeckTerrain)
 	if err != nil {
 		t.Fatalf("read blue mana terrain: %v", err)
