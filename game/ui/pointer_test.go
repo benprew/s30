@@ -129,3 +129,39 @@ func TestPointerMovementCancelsLongPress(t *testing.T) {
 		t.Fatal("drag produced a long press")
 	}
 }
+
+func TestPointerTouchDragSlopAllowsJitteryTapAndLongPress(t *testing.T) {
+	bounds := image.Rect(0, 0, 100, 100)
+
+	tap := newPointer()
+	tap.advance(pointerSample{position: image.Pt(20, 20), down: true, touch: true})
+	tap.advance(pointerSample{position: image.Pt(36, 20), down: true, touch: true})
+	if _, dragging := tap.Dragging(); dragging {
+		t.Fatal("small touch movement must not start a drag")
+	}
+	tap.advance(pointerSample{position: image.Pt(36, 20), touch: true})
+	if !tap.Click(bounds) {
+		t.Fatal("jittery touch tap inside slop should still click")
+	}
+
+	hold := newPointer()
+	hold.advance(pointerSample{position: image.Pt(20, 20), down: true, touch: true})
+	hold.advance(pointerSample{position: image.Pt(36, 20), down: true, touch: true})
+	for range longPressTicks - 2 {
+		hold.advance(pointerSample{position: image.Pt(36, 20), down: true, touch: true})
+	}
+	if !hold.LongPress(bounds) {
+		t.Fatal("touch hold with small jitter should still produce a long press")
+	}
+
+	drag := newPointer()
+	drag.advance(pointerSample{position: image.Pt(20, 20), down: true, touch: true})
+	drag.advance(pointerSample{position: image.Pt(20+touchDragDistance, 20), down: true, touch: true})
+	if _, started := drag.DragStart(); !started {
+		t.Fatal("touch movement at the touch drag threshold must start a drag")
+	}
+	drag.advance(pointerSample{position: image.Pt(20+touchDragDistance, 20), touch: true})
+	if drag.Click(bounds) {
+		t.Fatal("completed touch drag must not also click")
+	}
+}

@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	dragDistance   = 8
-	longPressTicks = timing.UpdatesPerSecond / 2
+	dragDistance      = 8
+	touchDragDistance = 24
+	longPressTicks    = timing.UpdatesPerSecond / 2
 )
 
 // Drag describes the movement of a click-and-drag gesture.
@@ -225,7 +226,8 @@ func (p *pointerManager) advance(sample pointerSample) {
 		p.holdTicks++
 	}
 
-	if sample.down && !p.dragging && distanceSquared(sample.position, p.dragStart) >= dragDistance*dragDistance {
+	threshold := dragThreshold(sample.touch)
+	if sample.down && !p.dragging && distanceSquared(sample.position, p.dragStart) >= threshold*threshold {
 		p.dragging = true
 		p.dragStarted = true
 	}
@@ -415,6 +417,13 @@ func (p *pointerManager) samplePointerOrGamepad(
 		wheelX:        mouseWheelX,
 		wheelY:        mouseWheelY,
 	}
+}
+
+func dragThreshold(touch bool) int {
+	if touch {
+		return touchDragDistance
+	}
+	return dragDistance
 }
 
 func distanceSquared(a, b image.Point) int {
